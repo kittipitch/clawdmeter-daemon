@@ -1578,6 +1578,28 @@ def _translate_to_english(text: str) -> str:
     return translated
 
 
+# calendar id -> the events its last SUCCESSFUL fetch returned. A failed call (network, HTTP error, bad JSON) for
+# that calendar reuses these instead of dropping its events, so a Google or network outage does not blank the agenda.
+_calendar_last_good: dict[str, list[dict]] = {}
+
+
+def _calendar_event_still_current(ev: dict, now: datetime) -> bool:
+    """False once an event has finished, so reused events do not outlive their end. Google's all-day end.date is
+    exclusive; a value that cannot be parsed is kept (an odd event is better shown than silently dropped)."""
+    end = ev.get("end") or ev.get("start") or ""
+    try:
+        if len(end) == 10:   # all-day: YYYY-MM-DD
+            day = datetime.fromisoformat(end).date()
+            today = now.astimezone().date()
+            return day > today if ev.get("end") else day >= today
+        stamp = datetime.fromisoformat(end.replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.astimezone()
+        return stamp > now
+    except ValueError:
+        return True
+
+
 def poll_calendar(token: str, override_ids: list[str] | None) -> tuple[dict | None, bool]:
     """Fetch the next few upcoming events across every active (checked)
     calendar, merged and sorted by start time. Returns (payload, auth_failed).
@@ -1613,6 +1635,14 @@ def poll_calendar(token: str, override_ids: list[str] | None) -> tuple[dict | No
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     all_events = []
     auth_failed = False
+    had_error = False
+    now_dt = datetime.datetime.now(datetime.timezone.utc)   # `datetime` is the module here (local import above)
+
+    def reuse_last_good(calendar_id: str) -> None:
+        for kept in _calendar_last_good.get(calendar_id, []):
+            if _calendar_event_still_current(kept, now_dt):
+                all_events.append(dict(kept))
+
     for calendar_id, color in calendars:
         try:
             # calendar_id can contain '#' (e.g. "en.th#holiday@group.v.calendar.google.com",
@@ -1633,6 +1663,8 @@ def poll_calendar(token: str, override_ids: list[str] | None) -> tuple[dict | No
             )
         except httpx.HTTPError as e:
             log(f"Calendar API call failed ({calendar_id}): {e}")
+            had_error = True
+            reuse_last_good(calendar_id)
             continue
         if resp.status_code in (401, 403):
             # Log it once per streak: a 403 here is almost always "Calendar API has
@@ -1647,13 +1679,18 @@ def poll_calendar(token: str, override_ids: list[str] | None) -> tuple[dict | No
             continue
         if resp.status_code >= 400:
             log(f"Calendar API HTTP {resp.status_code} ({calendar_id}): {resp.text[:200]}")
+            had_error = True
+            reuse_last_good(calendar_id)
             continue
         _calendar_auth_logged = False
         try:
             items = resp.json().get("items", [])
         except (json.JSONDecodeError, ValueError):
             log(f"Calendar API returned invalid JSON ({calendar_id})")
+            had_error = True
+            reuse_last_good(calendar_id)
             continue
+        cal_events = []
         for ev in items[:CALENDAR_MAX_EVENTS]:
             start = ev.get("start", {})
             all_day = "date" in start and "dateTime" not in start
@@ -1682,10 +1719,16 @@ def poll_calendar(token: str, override_ids: list[str] | None) -> tuple[dict | No
                 event["color"] = event_color
             if end_val:
                 event["end"] = end_val
-            all_events.append(event)
+            cal_events.append(event)
+        _calendar_last_good[calendar_id] = cal_events
+        all_events.extend(cal_events)
 
     if not all_events:
-        return ({"ok": True, "events": []}, False) if not auth_failed else (None, True)
+        if auth_failed:
+            return None, True
+        if had_error:
+            return None, False   # a failed call is not an empty agenda: send nothing, the device keeps the last one
+        return {"ok": True, "events": []}, False
 
     # The same real-world event can appear on more than one calendar --
     # confirmed live: a contact's birthday shows up both on the special
