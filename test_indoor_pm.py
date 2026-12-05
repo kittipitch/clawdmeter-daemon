@@ -111,3 +111,57 @@ finally:
         os.environ[ENV] = _orig_env
 
 print("ok")
+
+# ---- poll_indoor_lux: line format (pi5 home_tuya lux log) -------------------
+LUX_ENV = "CLAWDMETER_INDOOR_LUX_LOG"
+LUX_REPO = Path(tempfile.mkdtemp()) / "home_tuya"
+LUX_REPO.mkdir()
+LUX_LOG = LUX_REPO / "20261205_lux_log.txt"
+LUX_TPL = str(LUX_REPO / "{date}_lux_log.txt")
+LUX_LOG.write_text("20261205-22:45:01 24\n20261205-22:55:02 24\n", encoding="utf-8")
+
+_lorig = os.environ.get(LUX_ENV)
+try:
+    # fresh line -> lux value
+    os.environ[LUX_ENV] = LUX_TPL
+    r = module.poll_indoor_lux(now=NOW)
+    assert r == {"indoorLux": 24.0}, r
+
+    # None / garbage rows skipped backward, fresh valid row wins
+    LUX_LOG.write_text("junk\n20261205-22:56:00 None\n20261205-22:56:30 143\n", encoding="utf-8")
+    r = module.poll_indoor_lux(now=NOW)
+    assert r == {"indoorLux": 143.0}, r
+
+    # stale line (18 min) -> {}
+    LUX_LOG.write_text("20261205-20:12:00 20\n", encoding="utf-8")
+    assert module.poll_indoor_lux(now=NOW) == {}
+
+    # env unset -> {}
+    del os.environ[LUX_ENV]
+    assert module.poll_indoor_lux(now=NOW) == {}
+
+    # missing file -> {}
+    os.environ[LUX_ENV] = str(LUX_REPO / "no" / "{date}_lux_log.txt")
+    assert module.poll_indoor_lux(now=NOW) == {}
+
+    # ---- JSON format (silverorange webcam room-light.json) ------------------
+    import json as _json
+    J = LUX_REPO / "room-light.json"
+    os.environ[LUX_ENV] = str(J)
+    epoch_now = int(NOW.timestamp())  # absolute epoch of local-naive NOW
+    J.write_text(_json.dumps({"ts": epoch_now - 60, "luma": 143, "state": "lit"}), encoding="utf-8")
+    r = module.poll_indoor_lux(now=NOW)
+    assert r == {"indoorLux": 143.0}, r
+
+    # JSON ts 20 min old -> {}
+    J.write_text(_json.dumps({"ts": epoch_now - 1200, "luma": 90}), encoding="utf-8")
+    assert module.poll_indoor_lux(now=NOW) == {}
+
+    # JSON without luma -> {}
+    J.write_text(_json.dumps({"ts": epoch_now}), encoding="utf-8")
+    assert module.poll_indoor_lux(now=NOW) == {}
+finally:
+    if _lorig is None:
+        os.environ.pop(LUX_ENV, None)
+    else:
+        os.environ[LUX_ENV] = _lorig

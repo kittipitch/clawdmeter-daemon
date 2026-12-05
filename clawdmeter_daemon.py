@@ -1986,6 +1986,57 @@ def poll_indoor_pm(now: "datetime | None" = None) -> dict:
     return {}
 
 
+def poll_indoor_lux(now: "datetime | None" = None) -> dict:
+    """Indoor light level for the device's indoor page ("Lux" where the
+    outdoor page shows UVI). CLAWDMETER_INDOOR_LUX_LOG points at a file whose
+    format is sniffed: (a) `ts value` lines, 5-min cron log (pi5's
+    home_tuya/<date>_lux_log.txt, real lux from the Tuya light sensor); or
+    (b) a JSON object {"ts": epoch_s, "luma": 0-255, ...} (silverorange's
+    webcam room-light.json -- mean luma with auto-exposure, NOT lux; the
+    device row shows the raw number either way, no scaling or severity
+    color). Same backward-scan + 15-min freshness tolerance as
+    poll_indoor_pm(). Returns {} when off/stale/unparseable."""
+    template = os.environ.get("CLAWDMETER_INDOOR_LUX_LOG", "").strip()
+    now = now or datetime.now()
+    if not template:
+        return {}
+    # {date} is OPTIONAL here, unlike the PM log: the daily line logs need it,
+    # but silverorange's room-light.json is one static live file.
+    path = Path(template.replace("{date}", now.strftime("%Y%m%d"))).expanduser()
+    try:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    if raw.lstrip().startswith("{"):
+        # JSON: the file holds ONE reading, freshness from its own ts (epoch s).
+        try:
+            d = json.loads(raw)
+            ts = int(d["ts"])
+            value = float(d["luma"])
+        except (ValueError, KeyError, TypeError):
+            return {}
+        try:
+            age = now - datetime.fromtimestamp(ts)
+        except (OverflowError, OSError, ValueError):
+            return {}
+        if age > timedelta(minutes=15):
+            return {}
+        return {"indoorLux": value}
+    for line in reversed(raw.splitlines()[-30:]):
+        parts = line.split()
+        if len(parts) != 2 or parts[1] == "None":
+            continue
+        try:
+            ts = datetime.strptime(parts[0], "%Y%m%d-%H:%M:%S")
+            value = float(parts[1])
+        except ValueError:
+            continue
+        if now - ts > timedelta(minutes=15):
+            return {}
+        return {"indoorLux": value}
+    return {}
+
+
 def poll_weather(lat: float, lon: float) -> dict:
     """Fetch forecast + air-quality from Open-Meteo (two independent hosts,
     no API key). Each half is independently optional -- a temp-only result
@@ -2239,6 +2290,10 @@ def do_weather_poll(config_url: str) -> None:
         # data alongside). Both Open-Meteo halves failing must NOT take the
         # fresh indoor readings dark with the provider: the indoor source is
         # independent, so {"ok":true, indoor...} is a legitimate push.
+        payload["ok"] = len(payload) > 1
+    lux = poll_indoor_lux()
+    if lux:
+        payload.update(lux)
         payload["ok"] = len(payload) > 1
     weather_state.set_payload(payload)
     if len(payload) > 1:   # more than just "ok"
