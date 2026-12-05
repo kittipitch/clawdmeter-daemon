@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.0.0-kitt41 (2026-12-05)
+
+- **Indoor light level joins the weather push.** `CLAWDMETER_INDOOR_LUX_LOG` (optional, same idea as the
+  PM env) feeds `indoorLux`. Format sniffed: `ts value` lines (pi5's home_tuya lux cron log — real lux)
+  or a JSON object `{ts, luma}` (silverorange's webcam room-light.json — mean luma 0-255 with
+  auto-exposure, not lux; the device shows the raw number, no conversion). Same backward-scan +
+  15-min freshness tolerance; `{date}` is optional in the template because the JSON source is one
+  static file. Pairs with firmware v1.0.0-kitt41's indoor condition page; older firmware ignores it.
+
 ## v1.0.0-kitt40 (2026-12-05)
 
 - **Indoor air readings join the weather push.** If `CLAWDMETER_INDOOR_PM_LOG` is set in the daemon's
