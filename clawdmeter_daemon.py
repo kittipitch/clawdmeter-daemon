@@ -31,7 +31,7 @@ Payload contract: {"s":29,"sr":142,"w":4,"wr":9876,"st":"allowed","ok":true}
 """
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -1929,6 +1929,63 @@ def reverse_geocode_city(lat: float, lon: float) -> str | None:
     return city
 
 
+_INDOOR_STALE_LOGGED = False
+
+
+def poll_indoor_pm(now: "datetime | None" = None) -> dict:
+    """Indoor air readings from the home_aqi cron log -- SDS011 laser PM
+    (the mi purifier's own PM reads low and is deliberately NOT fed; it only
+    supplies temp/hum columns) -- the SAME files and tolerance home_weather's
+    automation reads (backward scan over the tail, first parseable row wins).
+
+    CLAWDMETER_INDOOR_PM_LOG is a path template containing {date} ( ->
+    YYYYMMDD); unset, empty, or without {date} = feature off. Line format,
+    space-separated: `ts aqi pm2_5 pm10 temp hum outdoor_aqi`, any column may
+    be `None`; a `None` column drops only that field. Freshness: 15 min from
+    the line's own timestamp (cron writes every 5 min; 3 missed cycles =
+    stale sensor/purifier). Returns {} when nothing fresh is parseable."""
+    global _INDOOR_STALE_LOGGED
+    template = os.environ.get("CLAWDMETER_INDOOR_PM_LOG", "").strip()
+    now = now or datetime.now()
+    if not template or "{date}" not in template:
+        return {}
+    path = Path(template.replace("{date}", now.strftime("%Y%m%d"))).expanduser()
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
+    except OSError:
+        return {}
+    for line in reversed(lines):
+        parts = line.split()
+        if len(parts) < 7:
+            continue
+        try:
+            ts = datetime.strptime(parts[0], "%Y%m%d-%H:%M:%S")
+        except ValueError:
+            continue
+        age = now - ts
+        if age > timedelta(minutes=15):
+            # Log the fresh->stale transition once, not every weather cycle.
+            if not _INDOOR_STALE_LOGGED:
+                _INDOOR_STALE_LOGGED = True
+                log(f"Indoor air: last reading {int(age.total_seconds() // 60)} min old, withholding indoor fields")
+            return {}
+        _INDOOR_STALE_LOGGED = False
+        out: dict = {}
+        try:
+            if parts[1] != "None":
+                out["indoorAqi"] = int(parts[1])
+            if parts[2] != "None":
+                out["indoorPm25"] = float(parts[2])
+            if parts[4] != "None":
+                out["indoorTempC"] = float(parts[4])
+            if parts[5] != "None":
+                out["indoorHum"] = float(parts[5])
+        except ValueError:
+            continue
+        return out
+    return {}
+
+
 def poll_weather(lat: float, lon: float) -> dict:
     """Fetch forecast + air-quality from Open-Meteo (two independent hosts,
     no API key). Each half is independently optional -- a temp-only result
@@ -2175,6 +2232,9 @@ def do_weather_poll(config_url: str) -> None:
     city = reverse_geocode_city(lat, lon)
     if city:
         payload["city"] = city
+    indoor = poll_indoor_pm()
+    if indoor:
+        payload.update(indoor)
     weather_state.set_payload(payload)
     if len(payload) > 1:   # more than just "ok"
         log(f"Weather: {payload}")
