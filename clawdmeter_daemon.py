@@ -2235,6 +2235,11 @@ def do_weather_poll(config_url: str) -> None:
     indoor = poll_indoor_pm()
     if indoor:
         payload.update(indoor)
+        # Re-derive ok by poll_weather's own rule (a payload is real only with
+        # data alongside). Both Open-Meteo halves failing must NOT take the
+        # fresh indoor readings dark with the provider: the indoor source is
+        # independent, so {"ok":true, indoor...} is a legitimate push.
+        payload["ok"] = len(payload) > 1
     weather_state.set_payload(payload)
     if len(payload) > 1:   # more than just "ok"
         log(f"Weather: {payload}")
