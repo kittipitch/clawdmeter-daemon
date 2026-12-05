@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.0-kitt40 (2026-12-05)
+
+- **Indoor air readings join the weather push.** If `CLAWDMETER_INDOOR_PM_LOG` is set in the daemon's
+  environment (a path template whose `{date}` becomes `YYYYMMDD`, pointing at the home_aqi cron log, e.g.
+  `~/git_projects/home_aqi/{date}_pm_log.txt`), every weather push also carries `indoorAqi`, `indoorPm25`,
+  `indoorTempC` and `indoorHum` — parsed from the log with the same backward-scan tolerance the automation
+  scripts use, gated on a 15-minute freshness stamp taken from the log line's own timestamp. Any `None`
+  column drops only that field; a stale, missing or unparseable log drops all four. Unset (the default)
+  changes nothing. Needs firmware v1.0.0-kitt40 or later for the device to store the fields; old firmware
+  ignores them, so mixing versions is safe.
+- **Fixed: an indoor-only payload still pushes when both outdoor providers fail.** Previously the fresh
+  indoor readings were suppressed together with Open-Meteo because the payload kept `ok: false`.
+
 ## v1.0.0-kitt39 (2026-11-03)
 
 - The daemon finds units over mDNS as before, so a unit on firmware v1.0.0-kitt39's optional fixed IP needs nothing here.
