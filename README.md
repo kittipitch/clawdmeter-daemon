@@ -799,7 +799,7 @@ The daemon does not set brightness. It only feeds the room light: set `CLAWDMETE
 `ts value` lines from any lux sensor, or a `{ts, luma}` JSON file) and every weather push carries `indoorLux`.
 On the unit, tick **Follow room light** (Display tab). The firmware then shows
 `slider x curve(lux) / 100`, where the curve runs 20..100 % on a log scale and reaches 100 % at 100 lux, holds
-still inside 5 points, and drops back to the plain slider as soon as the lux feed goes stale. The stored slider is
+still inside 5 points, and drops back to the plain slider if no push has carried lux for 5 minutes (the daemon pushes every 30 s). The stored slider is
 never rewritten, so settings copies and the web UI keep showing your real choice. It is off by default; leave it
 off for a feeder that sends webcam luma instead of lux (the curve is tuned for lux).
 
