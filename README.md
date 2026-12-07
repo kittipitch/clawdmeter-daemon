@@ -793,6 +793,16 @@ reverse-geocoded from the same lat/lon (cached, never caches a failure).
 python clawdmeter_daemon.py --weather --push-to <device>
 ```
 
+## Room-light brightness (SmallTV firmware v1.0.0-kitt42+)
+
+The daemon does not set brightness. It only feeds the room light: set `CLAWDMETER_INDOOR_LUX_LOG` (a log of
+`ts value` lines from any lux sensor, or a `{ts, luma}` JSON file) and every weather push carries `indoorLux`.
+On the unit, tick **Follow room light** (Display tab). The firmware then shows
+`slider x curve(lux) / 100`, where the curve runs 20..100 % on a log scale and reaches 100 % at 100 lux, holds
+still inside 5 points, and drops back to the plain slider as soon as the lux feed goes stale. The stored slider is
+never rewritten, so settings copies and the web UI keep showing your real choice. It is off by default; leave it
+off for a feeder that sends webcam luma instead of lux (the curve is tuned for lux).
+
 ## z.ai (GLM/Zhipu) quota (optional, off by default)
 
 Pushes your z.ai account's own usage to `http://<device>/api/zai`, for a

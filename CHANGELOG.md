@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.0-kitt42 (2026-12-08)
+
+- **Daemon unchanged; pairs with firmware v1.0.0-kitt42's "Follow room light".** The unit now scales its own
+  brightness from the `indoorLux` this daemon already pushes (`CLAWDMETER_INDOOR_LUX_LOG`, see kitt41), in RAM,
+  with the slider as the ceiling. Nothing to configure here beyond the lux feed; the README gains a
+  "Room-light brightness" section.
+
 ## v1.0.0-kitt41 (2026-12-05)
 
 - **Indoor light level joins the weather push.** `CLAWDMETER_INDOOR_LUX_LOG` (optional, same idea as the
