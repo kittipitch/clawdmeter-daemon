@@ -2358,8 +2358,9 @@ def poll_zai(api_key: str) -> dict:
     time-window-duration field at all. The ~7-day reading was just where
     this account happened to be in its monthly cycle, not evidence of a
     weekly reset.
-    Current (believed correct) mapping: pct5h/r5h <- TOKENS_LIMIT (the real
-    5h cycle), pctMcp/rMcp <- TIME_LIMIT (the monthly MCP-tools quota).
+    Current (believed correct) mapping: pct5h/r5h <- TOKENS_LIMIT unit 3 (the
+    real 5h cycle), pctWk/rWk <- TOKENS_LIMIT unit 6 (the weekly cap, added by
+    z.ai 2026-12-08), pctMcp/rMcp <- TIME_LIMIT (the monthly MCP-tools quota).
     Neither matches z.ai's own type-string naming -- don't "simplify" this
     back to a 1:1 mapping without re-deriving the evidence above."""
     payload: dict = {"ok": True}
@@ -2391,10 +2392,21 @@ def poll_zai(api_key: str) -> dict:
             if not isinstance(pct, (int, float)):
                 continue
             rmins = reset_minutes(entry.get("nextResetTime"))
-            if entry.get("type") == "TOKENS_LIMIT":   # the real 5-hour cycle
-                payload["pct5h"] = round(pct)
+            if entry.get("type") == "TOKENS_LIMIT":
+                # Two TOKENS_LIMIT entries exist since 2026-12-08 (owner confirmed against the dashboard):
+                # unit 3 = the 5-hour window, unit 6 = the weekly cap. Tell them apart by unit, never by
+                # type alone (the old "last one wins" showed the weekly 100 % on the 5h card). An older
+                # response with no unit field is the 5h window; any other unit is ignored.
+                unit = entry.get("unit")
+                if unit == 6:
+                    suffix = "Wk"
+                elif unit == 3 or unit is None:
+                    suffix = "5h"
+                else:
+                    continue
+                payload["pct" + suffix] = round(pct)
                 if rmins is not None:
-                    payload["r5h"] = rmins
+                    payload["r" + suffix] = rmins
             elif entry.get("type") == "TIME_LIMIT":   # the real monthly MCP-tools quota
                 payload["pctMcp"] = round(pct)
                 if rmins is not None:

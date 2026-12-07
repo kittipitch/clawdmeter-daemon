@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.0-kitt43 (2026-12-08)
+
+- **z.ai: the weekly cap is its own value, and the 5h card is the real 5-hour window again.** z.ai's `quota/limit` now returns two
+  `TOKENS_LIMIT` entries (unit 3 = 5-hour window, unit 6 = weekly cap, confirmed against the dashboard) next to `TIME_LIMIT` (monthly MCP).
+  The old parser let the last `TOKENS_LIMIT` win, so the "5h" card showed the weekly percentage and its reset. Entries are now told apart by
+  `unit`: the push carries `pct5h/r5h`, the new `pctWk/rWk` and `pctMcp/rMcp`. A response with no unit field still means the 5h window; an
+  unknown unit is ignored; a plan with no weekly cap simply has no `pctWk`. Pairs with firmware v1.0.0-kitt43, whose z.ai page shows the
+  5h card whole with Week and MCP as half cards (older firmware ignores `pctWk` and just shows the correct 5h card).
+- Three-platform check: all 20 `test_*.py` pass on macOS, Linux (pi5) and Windows (`clementineX`); `scripts/daemon_probe.py` shows the new
+  z.ai values (`pct5h 0, pctWk 100, pctMcp 7`) on pi5 and Windows; `tools/windows_console_check.py` from the desktop session ended
+  `RESULT: PASS (0 new windows)`. Not run: the 6-minute live window watch over a tray restart (no process is started by this change).
+
 ## v1.0.0-kitt42 (2026-12-08)
 
 - **Daemon unchanged; pairs with firmware v1.0.0-kitt42's "Follow room light".** The unit now scales its own

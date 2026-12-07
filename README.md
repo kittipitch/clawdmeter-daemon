@@ -815,11 +815,14 @@ caveat — it's a plain static key, so generate it on any machine with a
 browser and paste it wherever the daemon runs.
 
 ```json
-{ "ok": true, "pct5h": 1, "r5h": 205, "pctMcp": 0, "rMcp": 10242 }
+{ "ok": true, "pct5h": 1, "r5h": 205, "pctWk": 100, "rWk": 4595, "pctMcp": 0, "rMcp": 10242 }
 ```
 
-`pct5h`/`r5h` are the real rolling 5-hour cycle; `pctMcp`/`rMcp` are the
-monthly MCP-tools quota (search-prime/web-reader/zread). **This hits an
+`pct5h`/`r5h` are the real rolling 5-hour cycle; `pctWk`/`rWk` are the weekly
+cap (present only on a plan that has one; z.ai added it 2026-12-08);
+`pctMcp`/`rMcp` are the monthly MCP-tools quota (search-prime/web-reader/zread).
+The response's `TOKENS_LIMIT` entries are told apart by their `unit` field
+(3 = 5-hour window, 6 = weekly), never by type alone. **This hits an
 endpoint z.ai has not publicly documented** — found via a community tool,
 confirmed working against a real account, no stability guarantee.
 
