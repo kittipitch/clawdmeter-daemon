@@ -1,0 +1,32 @@
+name: tests
+
+# Every test_*.py on the three platforms the daemon runs on. Several tests guard
+# platform-specific bugs (see CONTRIBUTING.md), so Windows and macOS are not optional.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Run every test_*.py
+        shell: bash
+        run: |
+          fail=0
+          for t in test_*.py; do
+            if python "$t"; then echo "ok   $t"; else echo "FAIL $t"; fail=1; fi
+          done
+          exit $fail
