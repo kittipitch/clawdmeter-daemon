@@ -157,6 +157,17 @@ try:
     J.write_text(_json.dumps({"ts": epoch_now - 1200, "luma": 90}), encoding="utf-8")
     assert module.poll_indoor_lux(now=NOW) == {}
 
+    # JSON with a calibrated "lux" field (roomlight.py since 2026-11-05) -> lux wins
+    # over raw luma; the CYD showed luma 126 as "lux" until 2026-12-11.
+    J.write_text(_json.dumps({"ts": epoch_now - 60, "luma": 127.2, "lux": 77.0}), encoding="utf-8")
+    r = module.poll_indoor_lux(now=NOW)
+    assert r == {"indoorLux": 77.0}, r
+
+    # lux null (failed read) -> fall back to luma
+    J.write_text(_json.dumps({"ts": epoch_now - 60, "luma": 50.0, "lux": None}), encoding="utf-8")
+    r = module.poll_indoor_lux(now=NOW)
+    assert r == {"indoorLux": 50.0}, r
+
     # JSON without luma -> {}
     J.write_text(_json.dumps({"ts": epoch_now}), encoding="utf-8")
     assert module.poll_indoor_lux(now=NOW) == {}

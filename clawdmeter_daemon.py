@@ -1991,10 +1991,10 @@ def poll_indoor_lux(now: "datetime | None" = None) -> dict:
     outdoor page shows UVI). CLAWDMETER_INDOOR_LUX_LOG points at a file whose
     format is sniffed: (a) `ts value` lines, 5-min cron log (pi5's
     home_tuya/<date>_lux_log.txt, real lux from the Tuya light sensor); or
-    (b) a JSON object {"ts": epoch_s, "luma": 0-255, ...} (silverorange's
-    webcam room-light.json -- mean luma with auto-exposure, NOT lux; the
-    device row shows the raw number either way, no scaling or severity
-    color). Same backward-scan + 15-min freshness tolerance as
+    (b) a JSON object {"ts": epoch_s, "luma": 0-255, "lux": est, ...}
+    (silverorange's webcam room-light.json): the calibrated "lux" estimate is
+    used when present, else the raw auto-exposed luma (NOT lux). The device
+    row shows the number as-is, no scaling or severity color). Same backward-scan + 15-min freshness tolerance as
     poll_indoor_pm(). Returns {} when off/stale/unparseable."""
     template = os.environ.get("CLAWDMETER_INDOOR_LUX_LOG", "").strip()
     now = now or datetime.now()
@@ -2012,7 +2012,10 @@ def poll_indoor_lux(now: "datetime | None" = None) -> dict:
         try:
             d = json.loads(raw)
             ts = int(d["ts"])
-            value = float(d["luma"])
+            # Prefer roomlight.py's calibrated "lux" estimate; fall back to the
+            # raw webcam luma when lux is absent or null (failed read).
+            lux = d.get("lux")
+            value = float(lux) if isinstance(lux, (int, float)) else float(d["luma"])
         except (ValueError, KeyError, TypeError):
             return {}
         try:
