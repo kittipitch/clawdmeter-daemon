@@ -63,6 +63,39 @@ with tempfile.TemporaryDirectory() as d:
         def boom(url, **kw):
             raise OSError("network down")
         assert module.poll_waqi_geo(18.8, 98.95, now=NOW, http_get=boom) == {}
+
+        # Owner 2026-12-12: nearest station not updated for > 2 h -> switch to the
+        # nearest station (map/bounds) that IS fresh. Times carry offsets like WAQI's.
+        bounds = {"status": "ok", "data": [
+            {"uid": 1, "aqi": "70", "lat": 18.80, "lon": 98.96,          # nearest, stale
+             "station": {"name": "Stale Near", "time": "2026-12-12T09:00:00+07:00"}},
+            {"uid": 2, "aqi": "-", "lat": 18.81, "lon": 98.96,           # no number
+             "station": {"name": "Dash", "time": "2026-12-12T12:00:00+07:00"}},
+            {"uid": 3, "aqi": "88", "lat": 18.85, "lon": 98.95,          # fresh, farther
+             "station": {"name": "Fresh Mid", "time": "2026-12-12T14:00:00+09:00"}},
+            {"uid": 4, "aqi": "99", "lat": 18.95, "lon": 98.95,          # fresh, farthest
+             "station": {"name": "Fresh Far", "time": "2026-12-12T12:10:00+07:00"}},
+        ]}
+
+        def route(geo_body, bounds_body):
+            def get(url, **kw):
+                calls.append(url)
+                return Resp(bounds_body if "map/bounds" in url else geo_body)
+            return get
+
+        calls.clear()
+        stale_geo = ok(70, t="2026-12-12 09:00:00", name="Stale Near")
+        r = module.poll_waqi_geo(18.8, 98.95, now=NOW, http_get=route(stale_geo, bounds))
+        assert r == {"aqiNow": 88, "aqiStation": "Fresh Mid"}, r
+        assert any("map/bounds" in c for c in calls), calls
+
+        calls.clear()
+        r = module.poll_waqi_geo(18.8, 98.95, now=NOW, http_get=route(ok(64), bounds))
+        assert r == {"aqiNow": 64, "aqiStation": "Chiang Mai Station"}, r
+        assert not any("map/bounds" in c for c in calls), "fresh nearest must not list stations"
+
+        all_stale = {"status": "ok", "data": [bounds["data"][0]]}
+        assert module.poll_waqi_geo(18.8, 98.95, now=NOW, http_get=route(stale_geo, all_stale)) == {}
     finally:
         if old is None:
             os.environ.pop(ENV, None)

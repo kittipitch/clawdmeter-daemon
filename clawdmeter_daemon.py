@@ -2040,14 +2040,32 @@ def poll_indoor_lux(now: "datetime | None" = None) -> dict:
     return {}
 
 
+def _waqi_age_ok(stamp, now, max_minutes=120) -> bool:
+    """WAQI times come as "YYYY-mm-dd HH:MM:SS" (station-local, naive) or ISO with an
+    offset ("2026-12-12T14:00:00+09:00"). True when not older than max_minutes."""
+    try:
+        ts = datetime.fromisoformat(str(stamp).replace(" ", "T"))
+    except ValueError:
+        return False
+    if ts.tzinfo is not None:
+        now = now if now.tzinfo is not None else now.astimezone()
+    elif now.tzinfo is not None:
+        now = now.replace(tzinfo=None)
+    return now - ts <= timedelta(minutes=max_minutes)
+
+
 def poll_waqi_geo(lat: float, lon: float, now: "datetime | None" = None,
-                  http_get=None) -> dict:
+                  http_get=None, radius_deg: float = 0.15) -> dict:
     """Outdoor AQI from the WAQI station nearest (lat, lon) - follows the
     configured location, so pi5 (home) and silverorange (office) each get their
     own station. Token from the file named by CLAWDMETER_WAQI_TOKEN_FILE (mode
-    600; the env holds only the path). Fresh (<= 120 min) numeric reading ->
-    {"aqiNow": int, "aqiStation": name}; no token / error / stale / "-" -> {}.
-    Added 2026-12-12: Open-Meteo's model read 43 while the office station read 167."""
+    600; the env holds only the path).
+    1. feed/geo:{lat};{lon} (nearest station); used if updated <= 120 min ago.
+    2. else map/bounds (+-radius_deg, ~16 km): the nearest station that has a
+       numeric AQI AND was updated <= 120 min ago (owner 2026-12-12: switch
+       station when one stops updating for more than 2 h).
+    Returns {"aqiNow": int, "aqiStation": name} or {} (caller falls back).
+    Added 2026-12-12: Open-Meteo's model read 43 while stations read 64-80."""
     path = os.environ.get("CLAWDMETER_WAQI_TOKEN_FILE", "").strip()
     if not path:
         return {}
@@ -2059,23 +2077,46 @@ def poll_waqi_geo(lat: float, lon: float, now: "datetime | None" = None,
         return {}
     now = now or datetime.now()
     get = http_get or httpx.get
-    url = f"https://api.waqi.info/feed/geo:{lat};{lon}/"
     try:
-        body = get(url, params={"token": token}, timeout=10).json()
+        body = get(f"https://api.waqi.info/feed/geo:{lat};{lon}/",
+                   params={"token": token}, timeout=10).json()
+        if body.get("status") == "ok":
+            data = body["data"]
+            t = data.get("time") or {}
+            if _waqi_age_ok(t.get("iso") or t.get("s"), now):
+                out = {"aqiNow": int(round(float(data["aqi"])))}
+                name = (data.get("city") or {}).get("name")
+                if name:
+                    out["aqiStation"] = str(name)
+                return out
+    except Exception:
+        pass
+    try:
+        bounds = f"{lat - radius_deg},{lon - radius_deg},{lat + radius_deg},{lon + radius_deg}"
+        body = get("https://api.waqi.info/map/bounds/",
+                   params={"latlng": bounds, "token": token}, timeout=10).json()
         if body.get("status") != "ok":
             return {}
-        data = body["data"]
-        value = int(round(float(data["aqi"])))
-        ts = datetime.strptime(str(data["time"]["s"]), "%Y-%m-%d %H:%M:%S")
+        best = None
+        for st in body.get("data") or []:
+            try:
+                value = int(round(float(st["aqi"])))
+                info = st.get("station") or {}
+                if not _waqi_age_ok(info.get("time"), now):
+                    continue
+                d2 = (float(st["lat"]) - lat) ** 2 + (float(st["lon"]) - lon) ** 2
+            except (KeyError, TypeError, ValueError):
+                continue
+            if best is None or d2 < best[0]:
+                best = (d2, value, info.get("name"))
+        if best is None:
+            return {}
+        out = {"aqiNow": best[1]}
+        if best[2]:
+            out["aqiStation"] = str(best[2])
+        return out
     except Exception:
         return {}
-    if now - ts > timedelta(minutes=120):
-        return {}
-    out = {"aqiNow": value}
-    name = (data.get("city") or {}).get("name")
-    if name:
-        out["aqiStation"] = str(name)
-    return out
 
 
 def poll_outdoor_aqi(now: "datetime | None" = None) -> dict:

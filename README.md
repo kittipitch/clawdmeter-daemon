@@ -804,7 +804,7 @@ never rewritten, so settings copies and the web UI keep showing your real choice
 off for a feeder that sends webcam luma instead of lux (the curve is tuned for lux).
 
 **Outdoor AQI "now" source (2026-12-12).** `aqiNow` is taken, in order, from:
-1. **WAQI, nearest station to the configured lat/lon** when `CLAWDMETER_WAQI_TOKEN_FILE`
+1. **WAQI, nearest station to the configured lat/lon** (if its last update is older than 2 h, the nearest station within ~16 km that DID update in the last 2 h, via `map/bounds`) when `CLAWDMETER_WAQI_TOKEN_FILE`
    names a mode-600 file holding a waqi.info token (the env holds only the path). It
    follows the location, so each host gets its own station. WAQI's nearest-station
    lookup returns official stations, not community sensors. Reading must be <= 120 min old.
