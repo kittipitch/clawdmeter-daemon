@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.0.0-kitt46 (2026-12-13)
+
+- **Outdoor air quality: WAQI and Open-Meteo are sent side by side, and WAQI can come from a station log or the nearest WAQI station.**
+  The weather push now carries `aqiWaqi` (a measured station reading) and `aqiOpenMeteo` (the model estimate) next to the legacy `aqiNow`
+  (WAQI when present, else Open-Meteo), so a unit can let its owner choose the source. `aqiNow` order: the WAQI station nearest the configured
+  lat/lon (`CLAWDMETER_WAQI_TOKEN_FILE`, a path to a mode-600 token file), switching station when the nearest one stops updating; else a local
+  station log (`CLAWDMETER_OUTDOOR_AQI_LOG`); else Open-Meteo. With neither set, only the Open-Meteo value is sent. Pairs with firmware
+  v1.0.0-kitt46 (web UI "Outdoor AQI source"); older firmware still reads `aqiNow`.
+- **Calendar: the last good agenda is kept when a Google call fails.**
+- **Lux: the calibrated lux in `room-light.json` is preferred over raw luma.**
+- **CI: every `test_*.py` runs on Linux, macOS and Windows.** `test_waqi_geo.py` read its fixed "now" as local time and passed only in one
+  timezone; it is now pinned to +07 (assertions unchanged), and passes under UTC, America/New_York, Pacific/Auckland and Asia/Bangkok.
+- Three-platform check (`9608823`): all 24 `test_*.py` pass on macOS, Linux (aarch64) and Windows 11. `scripts/daemon_probe.py`: macOS and Linux
+  OK for every source with a key (macOS skips z.ai, no key); Windows from the desktop session OK for 7 of 8, `claude` FAIL = no Claude token on that
+  host (a host gap, not this change). `tools/windows_console_check.py` from the desktop session ended `RESULT: PASS (0 new windows)`. Not run: the
+  6-minute live window watch over a tray restart (no new program is started by this change).
+
 ## v1.0.0-kitt43 (2026-12-08)
 
 - **z.ai: the weekly cap is its own value, and the 5h card is the real 5-hour window again.** z.ai's `quota/limit` now returns two
