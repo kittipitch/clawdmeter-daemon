@@ -803,6 +803,18 @@ still inside 5 points, and drops back to the plain slider if no push has carried
 never rewritten, so settings copies and the web UI keep showing your real choice. It is off by default; leave it
 off for a feeder that sends webcam luma instead of lux (the curve is tuned for lux).
 
+**Outdoor AQI "now" source (2026-12-12).** `aqiNow` is taken, in order, from:
+1. **WAQI, nearest station to the configured lat/lon** when `CLAWDMETER_WAQI_TOKEN_FILE`
+   names a mode-600 file holding a waqi.info token (the env holds only the path). It
+   follows the location, so each host gets its own station. WAQI's nearest-station
+   lookup returns official stations, not community sensors. Reading must be <= 120 min old.
+2. **A station log file** when `CLAWDMETER_OUTDOOR_AQI_LOG` is set (`{date}` template,
+   `YYYY-mm-dd HH:MM:SS<TAB>aqi<TAB>pollutant` lines), same 120-min freshness.
+3. **Open-Meteo's model** (computed from modelled PM2.5) otherwise.
+Why: on 2026-12-12 the model gave 43 while stations read 64-80 (one community sensor
+read 167, an outlier). The payload adds `aqiStation` (station name) when WAQI is used.
+Tests: `test_waqi_geo.py`, `test_outdoor_aqi.py`.
+
 ## z.ai (GLM/Zhipu) quota (optional, off by default)
 
 Pushes your z.ai account's own usage to `http://<device>/api/zai`, for a

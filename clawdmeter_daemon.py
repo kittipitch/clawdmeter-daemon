@@ -2040,6 +2040,44 @@ def poll_indoor_lux(now: "datetime | None" = None) -> dict:
     return {}
 
 
+def poll_waqi_geo(lat: float, lon: float, now: "datetime | None" = None,
+                  http_get=None) -> dict:
+    """Outdoor AQI from the WAQI station nearest (lat, lon) - follows the
+    configured location, so pi5 (home) and silverorange (office) each get their
+    own station. Token from the file named by CLAWDMETER_WAQI_TOKEN_FILE (mode
+    600; the env holds only the path). Fresh (<= 120 min) numeric reading ->
+    {"aqiNow": int, "aqiStation": name}; no token / error / stale / "-" -> {}.
+    Added 2026-12-12: Open-Meteo's model read 43 while the office station read 167."""
+    path = os.environ.get("CLAWDMETER_WAQI_TOKEN_FILE", "").strip()
+    if not path:
+        return {}
+    try:
+        token = Path(path).expanduser().read_text(encoding="utf-8").strip()
+    except OSError:
+        return {}
+    if not token:
+        return {}
+    now = now or datetime.now()
+    get = http_get or httpx.get
+    url = f"https://api.waqi.info/feed/geo:{lat};{lon}/"
+    try:
+        body = get(url, params={"token": token}, timeout=10).json()
+        if body.get("status") != "ok":
+            return {}
+        data = body["data"]
+        value = int(round(float(data["aqi"])))
+        ts = datetime.strptime(str(data["time"]["s"]), "%Y-%m-%d %H:%M:%S")
+    except Exception:
+        return {}
+    if now - ts > timedelta(minutes=120):
+        return {}
+    out = {"aqiNow": value}
+    name = (data.get("city") or {}).get("name")
+    if name:
+        out["aqiStation"] = str(name)
+    return out
+
+
 def poll_outdoor_aqi(now: "datetime | None" = None) -> dict:
     """Outdoor AQI from a local station log, overriding the model's aqiNow.
 
@@ -2331,7 +2369,9 @@ def do_weather_poll(config_url: str) -> None:
     if lux:
         payload.update(lux)
         payload["ok"] = len(payload) > 1
-    station = poll_outdoor_aqi()
+    # Outdoor "now": WAQI station nearest lat/lon, else the station log file,
+    # else Open-Meteo's modelled aqiNow already in the payload (2026-12-12).
+    station = poll_waqi_geo(lat, lon) or poll_outdoor_aqi()
     if station:
         payload.update(station)
         payload["ok"] = len(payload) > 1
