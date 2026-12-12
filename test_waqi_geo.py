@@ -10,13 +10,15 @@ import importlib
 import os
 import sys
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 module = importlib.import_module("clawdmeter_daemon")
 ENV = "CLAWDMETER_WAQI_TOKEN_FILE"
-NOW = datetime(2026, 12, 12, 12, 30, 0)
+# Aware (+07), not naive: a naive NOW is read as the machine's local time, which made the
+# "+09:00" / "+07:00" station stamps below stale on any host outside Bangkok (CI runs UTC).
+NOW = datetime(2026, 12, 12, 12, 30, 0, tzinfo=timezone(timedelta(hours=7)))
 calls = []
 
 
