@@ -816,6 +816,11 @@ The payload carries BOTH under plain names: `aqiWaqi` (measured, WAQI station) a
 available, else Open-Meteo) for old firmware. Devices offer a web-UI toggle between the two.
 Why: on 2026-12-12 the model gave 43 while stations read 64-80 (one community sensor
 read 167, an outlier). The payload adds `aqiStation` (station name) when WAQI is used.
+**Getting a WAQI token (free).** Open <https://aqicn.org/data-platform/token/>, tick the Terms of Service box, enter your email and name, then open
+the activation email, follow its link and press **Submit** on the page it opens: the token is shown there (it is not emailed). Put it in a file that holds
+only the token (`umask 077; mkdir -p ~/.config/clawdmeter; printf '%s' '<token>' > ~/.config/clawdmeter/waqi.token`, mode 600) and set
+`CLAWDMETER_WAQI_TOKEN_FILE=~/.config/clawdmeter/waqi.token` in `.env` (or the unit's `EnvironmentFile`). The path goes in `.env`, never the token itself.
+The daemon re-reads the file on every poll, so a rotated token needs no restart. Without it the daemon sends only the Open-Meteo estimate.
 Tests: `test_waqi_geo.py`, `test_outdoor_aqi.py`.
 
 ## z.ai (GLM/Zhipu) quota (optional, off by default)
