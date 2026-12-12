@@ -811,6 +811,9 @@ off for a feeder that sends webcam luma instead of lux (the curve is tuned for l
 2. **A station log file** when `CLAWDMETER_OUTDOOR_AQI_LOG` is set (`{date}` template,
    `YYYY-mm-dd HH:MM:SS<TAB>aqi<TAB>pollutant` lines), same 120-min freshness.
 3. **Open-Meteo's model** (computed from modelled PM2.5) otherwise.
+The payload carries BOTH under plain names: `aqiWaqi` (measured, WAQI station) and
+`aqiOpenMeteo` (Open-Meteo model estimate); `aqiNow` keeps its old meaning (WAQI if
+available, else Open-Meteo) for old firmware. Devices offer a web-UI toggle between the two.
 Why: on 2026-12-12 the model gave 43 while stations read 64-80 (one community sensor
 read 167, an outlier). The payload adds `aqiStation` (station name) when WAQI is used.
 Tests: `test_waqi_geo.py`, `test_outdoor_aqi.py`.

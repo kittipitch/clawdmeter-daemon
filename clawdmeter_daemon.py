@@ -2388,6 +2388,19 @@ def poll_weather(lat: float, lon: float) -> dict:
     return payload
 
 
+def merge_outdoor_aqi(payload: dict, station: dict) -> dict:
+    """Put both outdoor AQI sources in the payload under plain names (owner
+    2026-12-12): aqiWaqi = measured (WAQI station), aqiOpenMeteo = Open-Meteo's
+    model estimate. aqiNow keeps its old meaning for old firmware: WAQI when
+    available, else Open-Meteo. Devices pick one with a web-UI toggle."""
+    if "aqiNow" in payload:
+        payload["aqiOpenMeteo"] = payload["aqiNow"]
+    if station.get("aqiNow") is not None:
+        payload["aqiWaqi"] = station["aqiNow"]
+        payload.update(station)
+    return payload
+
+
 def do_weather_poll(config_url: str) -> None:
     loc = read_device_location(config_url)
     if loc is None:
@@ -2413,9 +2426,8 @@ def do_weather_poll(config_url: str) -> None:
     # Outdoor "now": WAQI station nearest lat/lon, else the station log file,
     # else Open-Meteo's modelled aqiNow already in the payload (2026-12-12).
     station = poll_waqi_geo(lat, lon) or poll_outdoor_aqi()
-    if station:
-        payload.update(station)
-        payload["ok"] = len(payload) > 1
+    merge_outdoor_aqi(payload, station)
+    payload["ok"] = len(payload) > 1
     weather_state.set_payload(payload)
     if len(payload) > 1:   # more than just "ok"
         log(f"Weather: {payload}")
