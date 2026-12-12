@@ -2040,6 +2040,39 @@ def poll_indoor_lux(now: "datetime | None" = None) -> dict:
     return {}
 
 
+def poll_outdoor_aqi(now: "datetime | None" = None) -> dict:
+    """Outdoor AQI from a local station log, overriding the model's aqiNow.
+
+    CLAWDMETER_OUTDOOR_AQI_LOG points at a file ({date} -> YYYYmmdd) of
+    "YYYY-mm-dd HH:MM:SS<TAB>aqi<TAB>pollutant" lines (silverorange:
+    home_aqi/{date}_aqi_log.txt, the WAQI station written by outdoor_aqi.py).
+    Added 2026-12-12: the CYD showed Open-Meteo's modelled 43 while the station
+    read 167. Newest numeric row within 120 min -> {"aqiNow": int}; unset,
+    missing, stale or unparseable -> {} so the model value stays."""
+    template = os.environ.get("CLAWDMETER_OUTDOOR_AQI_LOG", "").strip()
+    now = now or datetime.now()
+    if not template:
+        return {}
+    path = Path(template.replace("{date}", now.strftime("%Y%m%d"))).expanduser()
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
+    except OSError:
+        return {}
+    for line in reversed(lines):
+        parts = line.split("\t")
+        if len(parts) < 2:
+            continue
+        try:
+            ts = datetime.strptime(parts[0].strip(), "%Y-%m-%d %H:%M:%S")
+            value = int(round(float(parts[1])))
+        except ValueError:
+            continue
+        if now - ts > timedelta(minutes=120):
+            return {}
+        return {"aqiNow": value}
+    return {}
+
+
 def poll_weather(lat: float, lon: float) -> dict:
     """Fetch forecast + air-quality from Open-Meteo (two independent hosts,
     no API key). Each half is independently optional -- a temp-only result
@@ -2297,6 +2330,10 @@ def do_weather_poll(config_url: str) -> None:
     lux = poll_indoor_lux()
     if lux:
         payload.update(lux)
+        payload["ok"] = len(payload) > 1
+    station = poll_outdoor_aqi()
+    if station:
+        payload.update(station)
         payload["ok"] = len(payload) > 1
     weather_state.set_payload(payload)
     if len(payload) > 1:   # more than just "ok"
