@@ -34,6 +34,7 @@ import argparse
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import math
 import os
 import random
 import re
@@ -2087,7 +2088,7 @@ def _waqi_age_ok(stamp, now, max_minutes=120) -> bool:
     """WAQI times come as "YYYY-mm-dd HH:MM:SS" (station-local, naive) or ISO with an
     offset ("2026-12-12T14:00:00+09:00"). True when not older than max_minutes."""
     try:
-        ts = datetime.fromisoformat(str(stamp).replace(" ", "T"))
+        ts = datetime.fromisoformat(str(stamp).replace(" ", "T").replace("Z", "+00:00"))
     except ValueError:
         return False
     if ts.tzinfo is not None:
@@ -2097,16 +2098,73 @@ def _waqi_age_ok(stamp, now, max_minutes=120) -> bool:
     return now - ts <= timedelta(minutes=max_minutes)
 
 
+def _waqi_nearest(get, token: str, lat: float, lon: float, now, radius_deg: float) -> dict:
+    """Nearest FRESH station by real distance from the all-networks station list.
+    Uses /v2/map/bounds: per the WAQI API docs its `networks` default is 'all' (official +
+    citizen), while the v1 /map/bounds/ lists the official network only (3 stations around
+    Chiang Mai, none within 3 km of the owner's home vs 36 in v2, 2026-12-13)."""
+    try:
+        bounds = f"{lat - radius_deg},{lon - radius_deg},{lat + radius_deg},{lon + radius_deg}"
+        body = get("https://api.waqi.info/v2/map/bounds",
+                   params={"latlng": bounds, "networks": "all", "token": token}, timeout=10).json()
+        if body.get("status") != "ok":
+            return {}
+        best = None
+        for st in body.get("data") or []:
+            try:
+                value = int(round(float(st["aqi"])))
+                info = st.get("station") or {}
+                if not _waqi_age_ok(info.get("time"), now):
+                    continue
+                # lon degrees shrink with latitude; scale so "nearest" is real distance
+                d2 = (float(st["lat"]) - lat) ** 2 + ((float(st["lon"]) - lon) * math.cos(math.radians(lat))) ** 2
+            except (KeyError, TypeError, ValueError):
+                continue
+            if best is None or d2 < best[0]:
+                best = (d2, value, info.get("name"))
+        if best is None:
+            return {}
+        out = {"aqiNow": best[1]}
+        if best[2]:
+            out["aqiStation"] = str(best[2])
+        return out
+    except Exception:
+        return {}
+
+
+def _waqi_geo_feed(get, token: str, lat: float, lon: float, now) -> dict:
+    """WAQI's own geo feed (official network only): fallback when the station search fails."""
+    try:
+        body = get(f"https://api.waqi.info/feed/geo:{lat};{lon}/",
+                   params={"token": token}, timeout=10).json()
+        if body.get("status") == "ok":
+            data = body["data"]
+            t = data.get("time") or {}
+            # naive "s" is station-local; "tz" ("+09:00") pins it so the host zone is irrelevant
+            stamp = t.get("iso") or (f"{t['s']}{t['tz']}" if t.get("s") and t.get("tz") else t.get("s"))
+            if _waqi_age_ok(stamp, now):
+                out = {"aqiNow": int(round(float(data["aqi"])))}
+                name = (data.get("city") or {}).get("name")
+                if name:
+                    out["aqiStation"] = str(name)
+                return out
+    except Exception:
+        pass
+    return {}
+
+
 def poll_waqi_geo(lat: float, lon: float, now: "datetime | None" = None,
                   http_get=None, radius_deg: float = 0.15) -> dict:
     """Outdoor AQI from the WAQI station nearest (lat, lon) - follows the
     configured location, so pi5 (home) and silverorange (office) each get their
     own station. Token from the file named by CLAWDMETER_WAQI_TOKEN_FILE (mode
     600; the env holds only the path).
-    1. feed/geo:{lat};{lon} (nearest station); used if updated <= 120 min ago.
-    2. else map/bounds (+-radius_deg, ~16 km): the nearest station that has a
-       numeric AQI AND was updated <= 120 min ago (owner 2026-12-12: switch
-       station when one stops updating for more than 2 h).
+    1. Nearest-station search: /v2/map/bounds (+-radius_deg, ~16 km, all networks), the
+       station closest by real distance that has a numeric AQI AND was updated <= 120 min
+       ago (owner 2026-12-12: switch station when one stops updating for more than 2 h).
+    2. else feed/geo:{lat};{lon} (WAQI's pick from the official network), same freshness rule.
+       It is only a fallback: it returned a station 3.4 km away while stations 0.3 km away
+       existed (owner 2026-12-13: "yupparaj is far away").
     Returns {"aqiNow": int, "aqiStation": name} or {} (caller falls back).
     Added 2026-12-12: Open-Meteo's model read 43 while stations read 64-80."""
     path = os.environ.get("CLAWDMETER_WAQI_TOKEN_FILE", "").strip()
@@ -2120,46 +2178,7 @@ def poll_waqi_geo(lat: float, lon: float, now: "datetime | None" = None,
         return {}
     now = now or datetime.now()
     get = http_get or httpx.get
-    try:
-        body = get(f"https://api.waqi.info/feed/geo:{lat};{lon}/",
-                   params={"token": token}, timeout=10).json()
-        if body.get("status") == "ok":
-            data = body["data"]
-            t = data.get("time") or {}
-            if _waqi_age_ok(t.get("iso") or t.get("s"), now):
-                out = {"aqiNow": int(round(float(data["aqi"])))}
-                name = (data.get("city") or {}).get("name")
-                if name:
-                    out["aqiStation"] = str(name)
-                return out
-    except Exception:
-        pass
-    try:
-        bounds = f"{lat - radius_deg},{lon - radius_deg},{lat + radius_deg},{lon + radius_deg}"
-        body = get("https://api.waqi.info/map/bounds/",
-                   params={"latlng": bounds, "token": token}, timeout=10).json()
-        if body.get("status") != "ok":
-            return {}
-        best = None
-        for st in body.get("data") or []:
-            try:
-                value = int(round(float(st["aqi"])))
-                info = st.get("station") or {}
-                if not _waqi_age_ok(info.get("time"), now):
-                    continue
-                d2 = (float(st["lat"]) - lat) ** 2 + (float(st["lon"]) - lon) ** 2
-            except (KeyError, TypeError, ValueError):
-                continue
-            if best is None or d2 < best[0]:
-                best = (d2, value, info.get("name"))
-        if best is None:
-            return {}
-        out = {"aqiNow": best[1]}
-        if best[2]:
-            out["aqiStation"] = str(best[2])
-        return out
-    except Exception:
-        return {}
+    return _waqi_nearest(get, token, lat, lon, now, radius_deg) or _waqi_geo_feed(get, token, lat, lon, now)
 
 
 def poll_outdoor_aqi(now: "datetime | None" = None) -> dict:

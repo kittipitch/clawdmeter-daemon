@@ -8,6 +8,11 @@
   lat/lon (`CLAWDMETER_WAQI_TOKEN_FILE`, a path to a mode-600 token file), switching station when the nearest one stops updating; else a local
   station log (`CLAWDMETER_OUTDOOR_AQI_LOG`); else Open-Meteo. With neither set, only the Open-Meteo value is sent. Pairs with firmware
   v1.0.0-kitt46 (web UI "Outdoor AQI source"); older firmware still reads `aqiNow`.
+- **Fixed (same tag): the nearest WAQI station is now really the nearest.** The daemon asked WAQI's `feed/geo` first, which only knows the
+  official network, and its fallback used the v1 `/map/bounds/` list, which is official-only too: near Chiang Mai that is 3 stations, and one
+  3.4 km away beat sensors 0.3 km away. It now searches `/v2/map/bounds` (default `networks=all`, 36 stations there) and takes the closest
+  fresh station by real distance; `feed/geo` is only the fallback. Station times ending in `Z` are read correctly on any Python, and a naive
+  station time with its own `tz` is read in that zone. Tests: `test_waqi_geo.py`.
 - **Calendar: the last good agenda is kept when a Google call fails.**
 - **Lux: the calibrated lux in `room-light.json` is preferred over raw luma.**
 - **CI: every `test_*.py` runs on Linux, macOS and Windows.** `test_waqi_geo.py` read its fixed "now" as local time and passed only in one
