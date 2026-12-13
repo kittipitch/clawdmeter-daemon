@@ -6,7 +6,7 @@ WAQI's API (aqicn.org/json-api/doc, City Feed) publishes ONLY a daily forecast (
 citizen sensors have none). There is no hourly forecast. So, when a WAQI token is configured, the daemon:
   1. lists the stations around lat/lon (/v2/map/bounds, all networks) and sorts them by REAL distance,
   2. probes them nearest-first (feed/@uid) until one has forecast.daily.pm25, and REMEMBERS that station
-     (plus the ones that have none) for 24 h, so later polls fetch only that one feed,
+     (plus the ones that have none) for 7 days, so later polls fetch only that one feed,
   3. falls back to feed/geo when the list call fails,
   and adds forecast[i]["aqiWaqi"] (that day's max, null when WAQI has none) and hourly[i]["aqiWaqi"] = null.
 Existing "aqi" keys stay the Open-Meteo values. No token -> nothing added.
@@ -148,16 +148,16 @@ with tempfile.TemporaryDirectory() as d:
         assert got == {"2026-12-14": 5}, got               # fell through to station 4
         assert m._WAQI_FC_CACHE["station"] == "4"
 
-        # --- the station is remembered for 30 days (probe about once a month): 25 h and 29 days later still one call
+        # --- the station is remembered for 7 days (probe about weekly): 25 h and 6 days later still one call
         reset()
         m.poll_waqi_forecast(LAT, LON, now=NOW, http_get=router(STATIONS, FEEDS))
-        for later in (timedelta(hours=25), timedelta(days=29)):
+        for later in (timedelta(hours=25), timedelta(days=6)):
             calls.clear()
             assert m.poll_waqi_forecast(LAT, LON, now=NOW + later, http_get=router(STATIONS, FEEDS)) == WANT
             assert len(calls) == 1 and "@3" in calls[0], (later, calls)
-        # ...and after 31 days the list is fetched and probed again
+        # ...and after 8 days the list is fetched and probed again
         calls.clear()
-        m.poll_waqi_forecast(LAT, LON, now=NOW + timedelta(days=31), http_get=router(STATIONS, FEEDS))
+        m.poll_waqi_forecast(LAT, LON, now=NOW + timedelta(days=8), http_get=router(STATIONS, FEEDS))
         assert n("map/bounds") == 1
 
         # --- list call fails: fall back to WAQI's own geo feed
