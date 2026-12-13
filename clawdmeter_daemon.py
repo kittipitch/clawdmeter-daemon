@@ -2181,19 +2181,56 @@ def poll_waqi_geo(lat: float, lon: float, now: "datetime | None" = None,
     return _waqi_nearest(get, token, lat, lon, now, radius_deg) or _waqi_geo_feed(get, token, lat, lon, now)
 
 
-_WAQI_FC_CACHE = {"stamp": None, "days": {}, "key": None}   # last good WAQI daily forecast + its location
-_WAQI_FC_FRESH = timedelta(hours=1)   # WAQI revises its daily forecast about once a day: no refetch inside this
-_WAQI_FC_STALE_OK = timedelta(hours=12)   # after a failed call, reuse the last good one this long
+_WAQI_FC_CACHE = {"stamp": None, "days": {}, "key": None, "station": None, "nofc": set(), "found": None}
+_WAQI_FC_FRESH = timedelta(hours=1)        # WAQI revises its daily forecast about once a day: no refetch inside this
+_WAQI_FC_STALE_OK = timedelta(hours=12)    # after a failed call, reuse the last good forecast this long
+_WAQI_FC_STATION_TTL = timedelta(hours=24)  # how long the chosen station (and the ones with no forecast) are remembered
+_WAQI_FC_MAX_PROBES = 12                   # stations probed per discovery, nearest first
+
+
+def _waqi_days_from_feed(body: dict) -> dict:
+    """{"YYYY-MM-DD": daily max} from one feed body; {} when the station has no forecast."""
+    days: dict = {}
+    if body.get("status") != "ok":
+        return days
+    rows = (((body.get("data") or {}).get("forecast") or {}).get("daily") or {}).get("pm25") or []
+    for r in rows:
+        try:
+            day = str(r["day"])
+            datetime.strptime(day, "%Y-%m-%d")
+            days[day] = int(round(float(r["max"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return days
+
+
+def _waqi_station_uids(get, token: str, lat: float, lon: float, radius_deg: float = 0.1) -> list:
+    """Station ids around lat/lon from the all-networks list (/v2/map/bounds), nearest first by real distance."""
+    bounds = f"{lat - radius_deg},{lon - radius_deg},{lat + radius_deg},{lon + radius_deg}"
+    body = get("https://api.waqi.info/v2/map/bounds",
+               params={"latlng": bounds, "networks": "all", "token": token}, timeout=10).json()
+    if body.get("status") != "ok":
+        return []
+    ranked = []
+    for st in body.get("data") or []:
+        try:
+            d2 = (float(st["lat"]) - lat) ** 2 + ((float(st["lon"]) - lon) * math.cos(math.radians(lat))) ** 2
+            ranked.append((d2, str(st["uid"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    ranked.sort()
+    return [uid for _, uid in ranked]
 
 
 def poll_waqi_forecast(lat: float, lon: float, now: "datetime | None" = None, http_get=None):
-    """WAQI's daily AQI forecast: {"YYYY-MM-DD": max} from the nearest official station's feed.
-    The WAQI API (City Feed docs) publishes only a DAILY forecast (data.forecast.daily.pm25 with
-    avg/max/min, already in AQI units) and only on stations that have one - there is no hourly
-    forecast, and citizen sensors have none. None = WAQI not configured (no token file): the caller
-    adds nothing. {} = configured but nothing usable. A failed call reuses the last good answer for
-    12 h so one network blip does not blank the forecast (owner 2026-12-13: with WAQI selected every
-    AQI comes from WAQI)."""
+    """WAQI's daily AQI forecast: {"YYYY-MM-DD": max}. The WAQI API (City Feed docs) publishes only a
+    DAILY forecast (data.forecast.daily.pm25, already in AQI units) and only on stations that have one
+    (the official network; citizen sensors have none); there is no hourly forecast. So: list the stations
+    around lat/lon, probe them nearest-first until one has a forecast, and REMEMBER that station and the
+    ones without (24 h, per location) so later polls fetch just the one feed. List call down -> WAQI's
+    own feed/geo. None = WAQI not configured (no token file): the caller adds nothing. {} = configured
+    but nothing usable. A failed call reuses the last good answer for 12 h; a fresh one (< 1 h) is served
+    from the cache (owner 2026-12-13: with WAQI selected every AQI comes from WAQI)."""
     path = os.environ.get("CLAWDMETER_WAQI_TOKEN_FILE", "").strip()
     if not path:
         return None
@@ -2206,27 +2243,50 @@ def poll_waqi_forecast(lat: float, lon: float, now: "datetime | None" = None, ht
     now = now or datetime.now()
     get = http_get or httpx.get
     key = (round(float(lat), 3), round(float(lon), 3))
-    stamp = _WAQI_FC_CACHE.get("stamp")
-    if stamp is not None and _WAQI_FC_CACHE.get("key") == key and now - stamp < _WAQI_FC_FRESH:
-        return dict(_WAQI_FC_CACHE["days"])
-    days: dict = {}
+    c = _WAQI_FC_CACHE
+    same_place = c.get("key") == key
+    stamp = c.get("stamp")
+    if stamp is not None and same_place and now - stamp < _WAQI_FC_FRESH:
+        return dict(c["days"])
     try:
-        body = get(f"https://api.waqi.info/feed/geo:{lat};{lon}/", params={"token": token}, timeout=10).json()
-        if body.get("status") != "ok":
-            raise ValueError("WAQI status not ok")
-        rows = (((body.get("data") or {}).get("forecast") or {}).get("daily") or {}).get("pm25") or []
-        for r in rows:
+        found = c.get("found")
+        if not (same_place and found is not None and now - found < _WAQI_FC_STATION_TTL):
+            c.update(station=None, nofc=set(), found=None)        # new place or memory expired: forget
+        days: dict = {}
+        uid = c.get("station")
+        if uid is not None:
+            days = _waqi_days_from_feed(get(f"https://api.waqi.info/feed/@{uid}/", params={"token": token}, timeout=10).json())
+            if not days:
+                c["nofc"].add(uid)
+                c["station"] = None
+        if not days:
+            tried = 0
             try:
-                day = str(r["day"])
-                datetime.strptime(day, "%Y-%m-%d")
-                days[day] = int(round(float(r["max"])))
-            except (KeyError, TypeError, ValueError):
-                continue
-        _WAQI_FC_CACHE.update(stamp=now, days=dict(days), key=key)
+                uids = _waqi_station_uids(get, token, lat, lon)
+            except Exception as e:
+                uids = []
+                log(f"Weather: WAQI station list failed: {e}")
+            for cand in uids:
+                if cand in c["nofc"]:
+                    continue
+                if tried >= _WAQI_FC_MAX_PROBES:
+                    break
+                tried += 1
+                try:
+                    days = _waqi_days_from_feed(get(f"https://api.waqi.info/feed/@{cand}/", params={"token": token}, timeout=10).json())
+                except Exception:
+                    continue
+                if days:
+                    c.update(station=cand, found=now)
+                    break
+                c["nofc"].add(cand)
+            if not days:      # list down, or none of the nearest has a forecast: WAQI's own geo feed (official network)
+                days = _waqi_days_from_feed(get(f"https://api.waqi.info/feed/geo:{lat};{lon}/", params={"token": token}, timeout=10).json())
+        c.update(stamp=now, days=dict(days), key=key)
         return days
     except Exception as e:
-        if stamp is not None and _WAQI_FC_CACHE.get("key") == key and now - stamp <= _WAQI_FC_STALE_OK:
-            return dict(_WAQI_FC_CACHE["days"])
+        if stamp is not None and same_place and now - stamp <= _WAQI_FC_STALE_OK:
+            return dict(c["days"])
         log(f"Weather: WAQI forecast unavailable: {e}")
         return {}
 
