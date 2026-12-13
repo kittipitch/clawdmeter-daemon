@@ -2292,17 +2292,17 @@ def poll_waqi_forecast(lat: float, lon: float, now: "datetime | None" = None, ht
 
 
 def merge_waqi_forecast(payload: dict, forecast_dates: list, waqi_days) -> dict:
-    """Add WAQI forecast AQI next to the Open-Meteo one: forecast[i]["aqiWaqi"] = WAQI's daily max
-    for that date (None when WAQI has no such day) and hourly[i]["aqiWaqi"] = None (WAQI has no
-    hourly forecast). The key being present tells a device this daemon speaks per-source forecasts,
-    so a device set to WAQI shows a dash instead of silently using Open-Meteo. waqi_days None (no
-    token) -> payload untouched, exactly the old behaviour. "aqi" stays the Open-Meteo value."""
+    """Add WAQI forecast AQI next to the Open-Meteo one: forecast[i]["aqiWaqi"] = WAQI's daily max for
+    that date (None when WAQI has no such day). The key being present tells a device this daemon speaks
+    per-source forecasts, so a device set to WAQI shows a dash for a day WAQI lacks instead of silently
+    using Open-Meteo. Hourly entries get NO aqiWaqi key: WAQI has no hourly forecast, and the owner chose
+    (2026-12-13) that the next-3-hours cells keep showing Open-Meteo's value even with WAQI selected; no
+    key = the device shows the old "aqi" field. waqi_days None (no token) -> payload untouched, exactly
+    the old behaviour. "aqi" stays the Open-Meteo value."""
     if waqi_days is None:
         return payload
     for day, iso_date in zip(payload.get("forecast", []), forecast_dates):
         day["aqiWaqi"] = waqi_days.get(iso_date)
-    for hour in payload.get("hourly", []):
-        hour["aqiWaqi"] = None
     return payload
 
 

@@ -8,7 +8,8 @@ citizen sensors have none). There is no hourly forecast. So, when a WAQI token i
   2. probes them nearest-first (feed/@uid) until one has forecast.daily.pm25, and REMEMBERS that station
      (plus the ones that have none) for 7 days, so later polls fetch only that one feed,
   3. falls back to feed/geo when the list call fails,
-  and adds forecast[i]["aqiWaqi"] (that day's max, null when WAQI has none) and hourly[i]["aqiWaqi"] = null.
+  and adds forecast[i]["aqiWaqi"] (that day's max, null when WAQI has none). Hourly entries get no aqiWaqi key
+  (WAQI has no hourly forecast), so units keep showing their Open-Meteo hourly value.
 Existing "aqi" keys stay the Open-Meteo values. No token -> nothing added.
 Run: python3 test_waqi_forecast.py"""
 import importlib
@@ -181,7 +182,9 @@ with tempfile.TemporaryDirectory() as d:
         m.merge_waqi_forecast(p, DATES, WANT)
         assert [x["aqiWaqi"] for x in p["forecast"]] == [157, 101, None], p["forecast"]
         assert [x["aqi"] for x in p["forecast"]] == [40, 41, 42]
-        assert all(("aqiWaqi" in h and h["aqiWaqi"] is None) for h in p["hourly"]), p["hourly"]
+        # WAQI has no hourly forecast: hourly entries carry NO aqiWaqi key, so firmware shows their Open-Meteo "aqi"
+        # (owner 2026-12-13: hourly = Open-Meteo even with WAQI selected)
+        assert all("aqiWaqi" not in h for h in p["hourly"]), p["hourly"]
         assert [h["aqi"] for h in p["hourly"]] == [30, 31]
         assert p["aqiNow"] == 50
         p = payload()

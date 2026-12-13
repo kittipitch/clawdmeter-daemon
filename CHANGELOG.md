@@ -5,8 +5,8 @@
 - **With WAQI selected, every AQI is WAQI: the 3-day forecast carries WAQI's own daily forecast.** WAQI's API publishes only a daily PM2.5
   forecast (`forecast.daily.pm25`, already in AQI units, with `avg`/`max`/`min`) and only on stations that have one; it has no hourly forecast.
   With `CLAWDMETER_WAQI_TOKEN_FILE` set, each `forecast[]` entry now also carries `aqiWaqi` (WAQI's daily max for that date, `null` when WAQI has
-  no such day) and each `hourly[]` entry carries `aqiWaqi: null`. `aqi` stays the Open-Meteo value, so a unit set to Open-Meteo shows exactly what
-  it showed before. The key being present tells firmware that this daemon speaks per-source forecasts: a unit set to WAQI then shows a dash
+  no such day). `hourly[]` entries carry no `aqiWaqi` (WAQI has no hourly forecast), so the next-3-hours cells keep showing the Open-Meteo value. `aqi` stays the
+  Open-Meteo value, so a unit set to Open-Meteo shows exactly what it showed before. The key being present tells firmware that this daemon speaks per-source forecasts: a unit set to WAQI then shows a dash
   where WAQI has no value instead of an Open-Meteo number under a WAQI setting. The forecast comes from the nearest station that has one: the stations around the configured lat/lon are listed (`/v2/map/bounds`, all networks), sorted by real distance and probed nearest-first (at most 12), and the chosen station and the ones without a forecast are remembered for 7 days (a restart probes again), so later polls fetch a single feed; if the list call fails or nothing nearby has a forecast, WAQI's own `feed/geo` is used. It is fetched at most once an hour per location (WAQI revises it about daily); a failed call reuses the last good one for 12 hours.
   No token file: nothing is added (old behaviour). Pairs with firmware v1.0.0-kitt47; older firmware ignores the new key.
 - **Fixed: the nearest WAQI station is now really the nearest.** The daemon asked WAQI's `feed/geo` first, which only knows the
