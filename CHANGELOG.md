@@ -15,6 +15,12 @@
   fresh station by real distance; `feed/geo` is only the fallback. Station times ending in `Z` are read correctly on any Python, and a naive
   station time with its own `tz` is read in that zone. Tests: `test_waqi_geo.py`.
 
+- Three-platform check (`d456b09`): all 25 `test_*.py` pass on macOS, Linux (aarch64) and Windows 11, and CI is green on all three runners.
+  `scripts/daemon_probe.py`: macOS and Linux OK for every source with a key; Windows from the desktop session OK for 7 of 8, `claude` FAIL = no Claude
+  token on that host (a host gap, not this change). `tools/windows_console_check.py` from the desktop session ended `RESULT: PASS (0 new windows)`. Not
+  run: the 6-minute live window watch over a tray restart (no new program is started by this change). The WAQI forecast was also run live against the
+  WAQI API for two points in Chiang Mai: 11-12 calls on the first poll, then one call per poll.
+
 ## v1.0.0-kitt46 (2026-12-13)
 
 - **Outdoor air quality: WAQI and Open-Meteo are sent side by side, and WAQI can come from a station log or the nearest WAQI station.**
