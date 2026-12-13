@@ -187,12 +187,15 @@ _run_hd_tick("", False)        # empty env: HD globally off
 # and the refetched big file is reused (no second fetch).
 _hd_calls = {"n": 0}
 def _fake_fetch_hd(url):
-    _hd_calls["n"] += 1
+    if "/400x600/v2/" not in url:        # list pages come from the same fixtures as the cache above
+        return fake_fetch(url)
+    _hd_calls["n"] += 1                  # only the big poster fetch is counted
     b = _io.BytesIO()
     _PILImage.new("RGB", (400, 600), (90, 140, 200)).save(b, "JPEG")
     return b.getvalue()
 
 _hd_cache = movies.MovieCache(Path(tempfile.mkdtemp()), _fake_fetch_hd, lambda: T0)
+_hd_cache.refresh_lists(force=True)
 _hd_tile_real = _hd_cache.entries({"theaters"})[0][0]
 _big = _hd_cache.root / "posters" / f"{_hd_tile_real.poster_hash}.jpg"
 _big.parent.mkdir(parents=True, exist_ok=True)
