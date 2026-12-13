@@ -148,11 +148,16 @@ with tempfile.TemporaryDirectory() as d:
         assert got == {"2026-12-14": 5}, got               # fell through to station 4
         assert m._WAQI_FC_CACHE["station"] == "4"
 
-        # --- the memory expires after 24 h: the list is fetched again
+        # --- the station is remembered for 30 days (probe about once a month): 25 h and 29 days later still one call
         reset()
         m.poll_waqi_forecast(LAT, LON, now=NOW, http_get=router(STATIONS, FEEDS))
+        for later in (timedelta(hours=25), timedelta(days=29)):
+            calls.clear()
+            assert m.poll_waqi_forecast(LAT, LON, now=NOW + later, http_get=router(STATIONS, FEEDS)) == WANT
+            assert len(calls) == 1 and "@3" in calls[0], (later, calls)
+        # ...and after 31 days the list is fetched and probed again
         calls.clear()
-        m.poll_waqi_forecast(LAT, LON, now=NOW + timedelta(hours=25), http_get=router(STATIONS, FEEDS))
+        m.poll_waqi_forecast(LAT, LON, now=NOW + timedelta(days=31), http_get=router(STATIONS, FEEDS))
         assert n("map/bounds") == 1
 
         # --- list call fails: fall back to WAQI's own geo feed

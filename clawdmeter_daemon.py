@@ -2184,7 +2184,7 @@ def poll_waqi_geo(lat: float, lon: float, now: "datetime | None" = None,
 _WAQI_FC_CACHE = {"stamp": None, "days": {}, "key": None, "station": None, "nofc": set(), "found": None}
 _WAQI_FC_FRESH = timedelta(hours=1)        # WAQI revises its daily forecast about once a day: no refetch inside this
 _WAQI_FC_STALE_OK = timedelta(hours=12)    # after a failed call, reuse the last good forecast this long
-_WAQI_FC_STATION_TTL = timedelta(hours=24)  # how long the chosen station (and the ones with no forecast) are remembered
+_WAQI_FC_STATION_TTL = timedelta(days=30)  # how long the chosen station (and the ones with no forecast) are remembered
 _WAQI_FC_MAX_PROBES = 12                   # stations probed per discovery, nearest first
 
 
@@ -2227,7 +2227,7 @@ def poll_waqi_forecast(lat: float, lon: float, now: "datetime | None" = None, ht
     DAILY forecast (data.forecast.daily.pm25, already in AQI units) and only on stations that have one
     (the official network; citizen sensors have none); there is no hourly forecast. So: list the stations
     around lat/lon, probe them nearest-first until one has a forecast, and REMEMBER that station and the
-    ones without (24 h, per location) so later polls fetch just the one feed. List call down -> WAQI's
+    ones without (30 days, per location; in memory, so a restart probes again) so later polls fetch just the one feed. List call down -> WAQI's
     own feed/geo. None = WAQI not configured (no token file): the caller adds nothing. {} = configured
     but nothing usable. A failed call reuses the last good answer for 12 h; a fresh one (< 1 h) is served
     from the cache (owner 2026-12-13: with WAQI selected every AQI comes from WAQI)."""
