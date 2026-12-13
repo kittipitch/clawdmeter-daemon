@@ -7,7 +7,7 @@
   With `CLAWDMETER_WAQI_TOKEN_FILE` set, each `forecast[]` entry now also carries `aqiWaqi` (WAQI's daily max for that date, `null` when WAQI has
   no such day) and each `hourly[]` entry carries `aqiWaqi: null`. `aqi` stays the Open-Meteo value, so a unit set to Open-Meteo shows exactly what
   it showed before. The key being present tells firmware that this daemon speaks per-source forecasts: a unit set to WAQI then shows a dash
-  where WAQI has no value instead of an Open-Meteo number under a WAQI setting. A failed WAQI call reuses the last good forecast for 12 hours.
+  where WAQI has no value instead of an Open-Meteo number under a WAQI setting. The forecast is fetched at most once an hour per location (WAQI revises it about daily); a failed call reuses the last good one for 12 hours.
   No token file: nothing is added (old behaviour). Pairs with firmware v1.0.0-kitt47; older firmware ignores the new key.
 - **Fixed: the nearest WAQI station is now really the nearest.** The daemon asked WAQI's `feed/geo` first, which only knows the
   official network, and its fallback used the v1 `/map/bounds/` list, which is official-only too: near Chiang Mai that is 3 stations, and one

@@ -2181,7 +2181,9 @@ def poll_waqi_geo(lat: float, lon: float, now: "datetime | None" = None,
     return _waqi_nearest(get, token, lat, lon, now, radius_deg) or _waqi_geo_feed(get, token, lat, lon, now)
 
 
-_WAQI_FC_CACHE = {"stamp": None, "days": {}}   # last good WAQI daily forecast, reused up to 12 h
+_WAQI_FC_CACHE = {"stamp": None, "days": {}, "key": None}   # last good WAQI daily forecast + its location
+_WAQI_FC_FRESH = timedelta(hours=1)   # WAQI revises its daily forecast about once a day: no refetch inside this
+_WAQI_FC_STALE_OK = timedelta(hours=12)   # after a failed call, reuse the last good one this long
 
 
 def poll_waqi_forecast(lat: float, lon: float, now: "datetime | None" = None, http_get=None):
@@ -2203,6 +2205,10 @@ def poll_waqi_forecast(lat: float, lon: float, now: "datetime | None" = None, ht
         return None
     now = now or datetime.now()
     get = http_get or httpx.get
+    key = (round(float(lat), 3), round(float(lon), 3))
+    stamp = _WAQI_FC_CACHE.get("stamp")
+    if stamp is not None and _WAQI_FC_CACHE.get("key") == key and now - stamp < _WAQI_FC_FRESH:
+        return dict(_WAQI_FC_CACHE["days"])
     days: dict = {}
     try:
         body = get(f"https://api.waqi.info/feed/geo:{lat};{lon}/", params={"token": token}, timeout=10).json()
@@ -2216,11 +2222,10 @@ def poll_waqi_forecast(lat: float, lon: float, now: "datetime | None" = None, ht
                 days[day] = int(round(float(r["max"])))
             except (KeyError, TypeError, ValueError):
                 continue
-        _WAQI_FC_CACHE.update(stamp=now, days=dict(days))
+        _WAQI_FC_CACHE.update(stamp=now, days=dict(days), key=key)
         return days
     except Exception as e:
-        stamp = _WAQI_FC_CACHE.get("stamp")
-        if stamp is not None and now - stamp <= timedelta(hours=12):
+        if stamp is not None and _WAQI_FC_CACHE.get("key") == key and now - stamp <= _WAQI_FC_STALE_OK:
             return dict(_WAQI_FC_CACHE["days"])
         log(f"Weather: WAQI forecast unavailable: {e}")
         return {}

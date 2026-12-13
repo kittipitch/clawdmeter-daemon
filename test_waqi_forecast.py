@@ -78,7 +78,7 @@ with tempfile.TemporaryDirectory() as d:
         assert p == payload(), p
 
         os.environ[ENV] = str(tok)
-        m._WAQI_FC_CACHE.update(stamp=None, days={})
+        m._WAQI_FC_CACHE.update(stamp=None, days={}, key=None)
 
         # --- daily MAX by date (not avg), via the geo feed
         calls.clear()
@@ -96,7 +96,7 @@ with tempfile.TemporaryDirectory() as d:
         assert p["aqiNow"] == 50
 
         # --- station without a forecast: WAQI IS configured, so the keys are still present (null)
-        m._WAQI_FC_CACHE.update(stamp=None, days={})
+        m._WAQI_FC_CACHE.update(stamp=None, days={}, key=None)
         days = m.poll_waqi_forecast(18.8, 98.95, now=NOW, http_get=get_of(feed(None)))
         assert days == {}, days
         p = payload()
@@ -104,15 +104,28 @@ with tempfile.TemporaryDirectory() as d:
         assert [x["aqiWaqi"] for x in p["forecast"]] == [None, None, None]
 
         # --- network failure: keep the last good forecast for 12 h, then give up ({})
-        m._WAQI_FC_CACHE.update(stamp=None, days={})
+        m._WAQI_FC_CACHE.update(stamp=None, days={}, key=None)
         good = m.poll_waqi_forecast(18.8, 98.95, now=NOW, http_get=get_of(feed(DAILY)))
         assert good
         assert m.poll_waqi_forecast(18.8, 98.95, now=NOW + timedelta(hours=11), http_get=boom) == good
         assert m.poll_waqi_forecast(18.8, 98.95, now=NOW + timedelta(hours=13), http_get=boom) == {}
 
+        # --- WAQI's forecast changes once a day: a fresh answer (< 1 h) is served from the cache, not refetched
+        m._WAQI_FC_CACHE.update(stamp=None, days={}, key=None)
+        calls.clear()
+        first = m.poll_waqi_forecast(18.8, 98.95, now=NOW, http_get=get_of(feed(DAILY)))
+        assert first and len(calls) == 1
+        again = m.poll_waqi_forecast(18.8, 98.95, now=NOW + timedelta(minutes=30), http_get=get_of(feed(DAILY)))
+        assert again == first and len(calls) == 1, "second poll inside an hour must not call WAQI"
+        m.poll_waqi_forecast(18.8, 98.95, now=NOW + timedelta(minutes=61), http_get=get_of(feed(DAILY)))
+        assert len(calls) == 2, "after an hour it refetches"
+        # a different location is never served from another location's cache
+        m.poll_waqi_forecast(19.5, 99.1, now=NOW + timedelta(minutes=62), http_get=get_of(feed(DAILY)))
+        assert len(calls) == 3, "moved location must refetch"
+
         # --- a non-numeric / odd entry is skipped, never crashes
         odd = [{"day": "2026-12-14", "max": "-"}, {"day": "bad", "max": 50}, {"max": 60}, {"day": "2026-12-15", "max": 77}]
-        m._WAQI_FC_CACHE.update(stamp=None, days={})
+        m._WAQI_FC_CACHE.update(stamp=None, days={}, key=None)
         assert m.poll_waqi_forecast(18.8, 98.95, now=NOW, http_get=get_of(feed(odd))) == {"2026-12-15": 77}
 
     finally:
