@@ -2181,6 +2181,66 @@ def poll_waqi_geo(lat: float, lon: float, now: "datetime | None" = None,
     return _waqi_nearest(get, token, lat, lon, now, radius_deg) or _waqi_geo_feed(get, token, lat, lon, now)
 
 
+_WAQI_FC_CACHE = {"stamp": None, "days": {}}   # last good WAQI daily forecast, reused up to 12 h
+
+
+def poll_waqi_forecast(lat: float, lon: float, now: "datetime | None" = None, http_get=None):
+    """WAQI's daily AQI forecast: {"YYYY-MM-DD": max} from the nearest official station's feed.
+    The WAQI API (City Feed docs) publishes only a DAILY forecast (data.forecast.daily.pm25 with
+    avg/max/min, already in AQI units) and only on stations that have one - there is no hourly
+    forecast, and citizen sensors have none. None = WAQI not configured (no token file): the caller
+    adds nothing. {} = configured but nothing usable. A failed call reuses the last good answer for
+    12 h so one network blip does not blank the forecast (owner 2026-12-13: with WAQI selected every
+    AQI comes from WAQI)."""
+    path = os.environ.get("CLAWDMETER_WAQI_TOKEN_FILE", "").strip()
+    if not path:
+        return None
+    try:
+        token = Path(path).expanduser().read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not token:
+        return None
+    now = now or datetime.now()
+    get = http_get or httpx.get
+    days: dict = {}
+    try:
+        body = get(f"https://api.waqi.info/feed/geo:{lat};{lon}/", params={"token": token}, timeout=10).json()
+        if body.get("status") != "ok":
+            raise ValueError("WAQI status not ok")
+        rows = (((body.get("data") or {}).get("forecast") or {}).get("daily") or {}).get("pm25") or []
+        for r in rows:
+            try:
+                day = str(r["day"])
+                datetime.strptime(day, "%Y-%m-%d")
+                days[day] = int(round(float(r["max"])))
+            except (KeyError, TypeError, ValueError):
+                continue
+        _WAQI_FC_CACHE.update(stamp=now, days=dict(days))
+        return days
+    except Exception as e:
+        stamp = _WAQI_FC_CACHE.get("stamp")
+        if stamp is not None and now - stamp <= timedelta(hours=12):
+            return dict(_WAQI_FC_CACHE["days"])
+        log(f"Weather: WAQI forecast unavailable: {e}")
+        return {}
+
+
+def merge_waqi_forecast(payload: dict, forecast_dates: list, waqi_days) -> dict:
+    """Add WAQI forecast AQI next to the Open-Meteo one: forecast[i]["aqiWaqi"] = WAQI's daily max
+    for that date (None when WAQI has no such day) and hourly[i]["aqiWaqi"] = None (WAQI has no
+    hourly forecast). The key being present tells a device this daemon speaks per-source forecasts,
+    so a device set to WAQI shows a dash instead of silently using Open-Meteo. waqi_days None (no
+    token) -> payload untouched, exactly the old behaviour. "aqi" stays the Open-Meteo value."""
+    if waqi_days is None:
+        return payload
+    for day, iso_date in zip(payload.get("forecast", []), forecast_dates):
+        day["aqiWaqi"] = waqi_days.get(iso_date)
+    for hour in payload.get("hourly", []):
+        hour["aqiWaqi"] = None
+    return payload
+
+
 def poll_outdoor_aqi(now: "datetime | None" = None) -> dict:
     """Outdoor AQI from a local station log, overriding the model's aqiNow.
 
@@ -2442,6 +2502,12 @@ def poll_weather(lat: float, lon: float) -> dict:
                     log(f"Weather: hourly aqi computation failed for {iso_hour}: {e}")
     except (httpx.HTTPError, ValueError) as e:
         log(f"Weather: air-quality forecast fetch failed: {e}")
+
+    # WAQI forecast next to Open-Meteo's (per-source forecast AQI); no token -> untouched
+    try:
+        merge_waqi_forecast(payload, forecast_dates, poll_waqi_forecast(lat, lon))
+    except Exception as e:
+        log(f"Weather: WAQI forecast merge failed: {e}")
 
     # ok stays True only if at least one field actually landed -- State's
     # keep-last-good logic only preserves the previous payload when the new
