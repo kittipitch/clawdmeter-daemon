@@ -83,7 +83,7 @@ assert [t.slug for t, _ in again.entries({"theaters", "home"})] == slugs
 
 # A poster that cannot be fetched skips the movie and is retried later.
 tile, year = ent[0]
-small = movies.poster_url_at(tile.poster_url, 160, 240)
+small = movies.poster_url_at(tile.poster_url, *movies.HD_POSTER_FETCH)   # the one size the cache fetches
 net.fail.add(small)
 for p in (root / "posters").glob(f"{tile.poster_hash}.jpg"):
     p.unlink()

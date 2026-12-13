@@ -57,7 +57,8 @@ class Unit:
                     i = raw.find(b"\r\n\r\n") + 4
                     j = raw.rfind(b"\r\n--")
                     frame = raw[i:j]
-                    if len(frame) != movies.MOVIE_BYTES:
+                    want = getattr(unit, 'want', movies.MOVIE_BYTES)
+                    if len(frame) != want:
                         return self._send(400, {"ok": False})
                     unit.frames.append(frame)
                     unit.next = frame
@@ -136,4 +137,72 @@ ua, ub = Unit(home=False), Unit(theaters=False)
 s = d.movies_tick(cache, [ua.url, ub.url], {}, T0, httpx)
 assert s[ua.url]["rotation"]["current"] in {t.slug for t, _ in cache.entries({"theaters"})}
 assert s[ub.url]["rotation"]["current"] in {t.slug for t, _ in cache.entries({"home"})}
+
+# ---- HD poster pack + per-target sizes (CYD 320x240 full-bleed, 2026-12-06) -
+from types import SimpleNamespace as _NS
+import os as _os
+import io as _io
+from PIL import Image as _PILImage
+
+_hd_tile = _NS(title="Test Movie", tomatometer=94, popcorn=81, source="home")
+HD_BYTES = 320 * 240 * 2 + 72
+
+# pack at CYD resolution: 153,672-byte frame, same MV trailer; SD path unchanged
+_f_hd = movies.pack_movie(JPEG, _hd_tile, 2025, w=320, h=240)
+assert len(_f_hd) == HD_BYTES, len(_f_hd)
+assert _f_hd[-72:-70] == b"MV"
+assert len(movies.pack_movie(JPEG, _hd_tile, 2025)) == movies.MOVIE_BYTES
+
+# per-target tick: the "cyd" substring in the CONFIGURED url switches that unit to HD frames;
+# the resolver is faked so the configured .local names reach the local test servers.
+class _FakeResolve:
+    def __init__(self, mapping):
+        self.map = mapping
+    def __call__(self, url):
+        return self.map[url]
+
+def _run_hd_tick(env_value, want_cyd_hd):
+    _os.environ["CLAWDMETER_MOVIES_HD_TARGETS"] = env_value
+    tv, cyd = Unit(), Unit()
+    tv.want = movies.MOVIE_BYTES
+    cyd.want = HD_BYTES if want_cyd_hd else movies.MOVIE_BYTES
+    resolve = _FakeResolve({"http://tv.local/api/usage": tv.url,
+                            "http://cyd.local/api/usage": cyd.url})
+    orig_resolve = d._resolve_url_for_push
+    d._resolve_url_for_push = resolve
+    try:
+        state = d.movies_tick(cache, ["http://tv.local/api/usage", "http://cyd.local/api/usage"], {}, T0, httpx)
+        assert len(tv.frames) == 1 and len(tv.frames[0]) == tv.want, (len(tv.frames), len(tv.frames[0]))
+        assert len(cyd.frames) == 1 and len(cyd.frames[0]) == cyd.want, (len(cyd.frames), len(cyd.frames[0]))
+        # per-URL state keeps both rotations independent, HD frame hash recorded for cyd
+        assert state["http://cyd.local/api/usage"]["frame_hash"] == movies.frame_hash(cyd.frames[0])   # .next is cleared once the frame is promoted
+    finally:
+        d._resolve_url_for_push = orig_resolve
+        _os.environ.pop("CLAWDMETER_MOVIES_HD_TARGETS", None)
+
+_run_hd_tick("cyd", True)      # default-by-name: the cyd target goes HD
+_run_hd_tick("", False)        # empty env: HD globally off
+
+# cache: a legacy small cached JPEG is refetched at high resolution before an HD pack,
+# and the refetched big file is reused (no second fetch).
+_hd_calls = {"n": 0}
+def _fake_fetch_hd(url):
+    _hd_calls["n"] += 1
+    b = _io.BytesIO()
+    _PILImage.new("RGB", (400, 600), (90, 140, 200)).save(b, "JPEG")
+    return b.getvalue()
+
+_hd_cache = movies.MovieCache(Path(tempfile.mkdtemp()), _fake_fetch_hd, lambda: T0)
+_hd_tile_real = _hd_cache.entries({"theaters"})[0][0]
+_big = _hd_cache.root / "posters" / f"{_hd_tile_real.poster_hash}.jpg"
+_big.parent.mkdir(parents=True, exist_ok=True)
+_big.write_bytes(JPEG)                       # legacy 160-wide cache entry
+_f = _hd_cache.frame_for(_hd_tile_real, 2025, hd=True)
+assert _hd_calls["n"] == 1, _hd_calls        # the small file was replaced, not upscaled
+assert len(_f) == HD_BYTES
+_f2 = _hd_cache.frame_for(_hd_tile_real, 2025, hd=True)
+assert _hd_calls["n"] == 1, _hd_calls        # second HD pack reuses the big cache file
+_f3 = _hd_cache.frame_for(_hd_tile_real, 2025)
+assert len(_f3) == movies.MOVIE_BYTES        # SD pack from the same big JPEG still works
+
 print("test_movies_push: OK")

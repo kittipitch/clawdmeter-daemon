@@ -164,6 +164,8 @@ def due(rot, now, period_s=PERIOD_S) -> bool:
 # page matches the quota pages exactly (owner 2026-10-31: "poster = pic and the font shud be font").
 POSTER_W, POSTER_H = 160, 240
 POSTER_BYTES = POSTER_W * POSTER_H * 2
+HD_W, HD_H = 320, 240            # CYD full-bleed movies page (bigger panel, 2x the pixels)
+HD_POSTER_FETCH = (400, 600)     # source JPEG size to cache: 2:3, covers the HD crop and the SD pack
 TITLE_BYTES = 64
 MOVIE_BYTES = POSTER_BYTES + 8 + TITLE_BYTES   # + trailer: 'M','V', tomatometer, popcorn, year LE, source,
                                                #   title length, then the ASCII title zero-padded to 64
@@ -186,14 +188,14 @@ def _score_byte(v):
     return 255 if v is None else max(0, min(100, int(v)))
 
 
-def band_luma(poster) -> int:
+def band_luma(poster, w: int = POSTER_W) -> int:
     """Mean luminance (0..255) of the poster's top 40 rows: the band the device prints the title over.
     The device has no framebuffer to sample (the poster goes to the panel row by row), so the frame
     carries the number in its final byte and the title text switches colour on it (owner 2026-11-01:
     yellow is hard to read on a bright background)."""
-    band = poster.crop((0, 0, POSTER_W, 40)).convert("L")
+    band = poster.crop((0, 0, w, 40)).convert("L")
     px = band.getdata()
-    return sum(px) // (POSTER_W * 40)
+    return sum(px) // (w * 40)
 
 
 def ascii_title(title: str) -> str:
@@ -203,26 +205,27 @@ def ascii_title(title: str) -> str:
     return " ".join("".join(c if c.isprintable() else " " for c in folded).split())[:TITLE_BYTES]
 
 
-def pack_movie(poster_jpeg: bytes, tile, year: int):
-    """Poster 160x240 RGB565 + 72-byte trailer, or None if the JPEG is unusable."""
+def pack_movie(poster_jpeg: bytes, tile, year: int, w: int = POSTER_W, h: int = POSTER_H):
+    """Poster RGB565 (160x240 smalltv, 320x240 CYD full-bleed) + 72-byte trailer, or None if
+    the JPEG is unusable. ImageOps.fit cover-crops either way, so the same source serves both."""
     import io
     from PIL import Image, ImageOps
     try:
         with Image.open(io.BytesIO(poster_jpeg)) as im:
-            poster = ImageOps.fit(im.convert("RGB"), (POSTER_W, POSTER_H), Image.LANCZOS)
+            poster = ImageOps.fit(im.convert("RGB"), (w, h), Image.LANCZOS)
     except Exception:
         return None
     y = max(0, min(0xFFFF, int(year)))
     name = ascii_title(tile.title)[:TITLE_BYTES - 1].encode()   # the final byte is the band luminance
     trailer = bytes([ord("M"), ord("V"), _score_byte(tile.tomatometer), _score_byte(tile.popcorn),
                      y & 0xFF, y >> 8, 0 if tile.source == "theaters" else 1, len(name)])
-    return rgb565_be(poster) + trailer + name.ljust(TITLE_BYTES, b"\0")[:-1] + bytes([band_luma(poster)])
+    return rgb565_be(poster) + trailer + name.ljust(TITLE_BYTES, b"\0")[:-1] + bytes([band_luma(poster, w)])
 
 
 ANIME_TITLE_MAX = 52   # field = title + 0 + label (up to 9: "Summer 26") + closing 0 + luminance byte
 
 
-def pack_anime(poster_jpeg: bytes, show, title: str):
+def pack_anime(poster_jpeg: bytes, show, title: str, w: int = POSTER_W, h: int = POSTER_H):
     """An anime frame (anime.Show): same size and poster as pack_movie; the trailer carries the MAL score
     in hundredths and the members in thousands (uint16 LE each), source 2 = anime movie / 3 = series, and
     the 64-byte field holds the title, a 0 byte, then the season label the device prints in row 3."""
@@ -230,7 +233,7 @@ def pack_anime(poster_jpeg: bytes, show, title: str):
     from PIL import Image, ImageOps
     try:
         with Image.open(io.BytesIO(poster_jpeg)) as im:
-            poster = ImageOps.fit(im.convert("RGB"), (POSTER_W, POSTER_H), Image.LANCZOS)
+            poster = ImageOps.fit(im.convert("RGB"), (w, h), Image.LANCZOS)
     except Exception:
         return None
     score = max(0, min(0xFFFF, round(show.score * 100)))
@@ -330,18 +333,31 @@ class MovieCache:
                     out.append((lst[i], self._years[lst[i].slug]))
         return out
 
-    def frame_for(self, tile, year):
-        """The painted frame for this movie, fetching its poster once per image. None (skip it this
-        hour, retry next time) when the poster cannot be fetched or decoded."""
+    def _poster_big_enough(self, p) -> bool:
+        """True when the cached JPEG can feed a 320-wide HD pack without upscaling. Any read or
+        decode failure counts as too small: the fetch below self-heals it."""
+        try:
+            from PIL import Image
+            with Image.open(p) as im:
+                return im.width >= HD_W
+        except Exception:
+            return False
+
+    def frame_for(self, tile, year, hd: bool = False):
+        """The painted frame for this movie (160x240, or 320x240 when hd), fetching its poster once
+        per image. The cache keeps ONE file per poster, at high resolution: a legacy small cache
+        entry is refetched at the big size before an HD pack (an upscale would be mush). None (skip
+        this hour, retry next time) when the poster cannot be fetched or decoded."""
         p = self.root / "posters" / f"{tile.poster_hash}.jpg"
-        if not p.is_file():
-            raw = self.fetch(poster_url_at(tile.poster_url, POSTER_W, POSTER_H))
+        if not p.is_file() or (hd and not self._poster_big_enough(p)):
+            raw = self.fetch(poster_url_at(tile.poster_url, *HD_POSTER_FETCH))
             if not raw:
                 return None
             tmp = p.with_name(p.name + ".tmp")
             tmp.write_bytes(raw)
             tmp.replace(p)
-        frame = pack_movie(p.read_bytes(), tile, year)
+        frame = pack_movie(p.read_bytes(), tile, year, w=HD_W, h=HD_H) if hd \
+            else pack_movie(p.read_bytes(), tile, year)
         if frame is None:
             p.unlink(missing_ok=True)   # not a usable image: fetch again next time
         return frame

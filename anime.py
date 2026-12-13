@@ -175,9 +175,11 @@ class AnimeCache:
             out += [lst[i] for lst in lists if i < len(lst)]
         return out
 
-    def frame_for(self, show, english):
-        """The upload for this show, fetching its poster once per image; None (skip this hour) when the
-        poster cannot be fetched or decoded."""
+    def frame_for(self, show, english, hd: bool = False):
+        """The upload for this show (160x240, or 320x240 when hd), fetching its poster once per
+        image; None (skip this hour) when the poster cannot be fetched or decoded. MAL serves the
+        original image (no resize CDN), so an HD pack from a small source is a LANCZOS upscale --
+        acceptable; the alternative (a second cached size per show) is not worth the storage."""
         import movies
         p = self.root / "posters" / f"{show.poster_hash}.jpg"
         if not p.is_file():
@@ -188,7 +190,8 @@ class AnimeCache:
             tmp.write_bytes(raw)
             tmp.replace(p)
         title = (self._english.get(str(show.mal_id)) if english else "") or show.title
-        frame = movies.pack_anime(p.read_bytes(), show, title)
+        frame = movies.pack_anime(p.read_bytes(), show, title, w=movies.HD_W, h=movies.HD_H) if hd \
+            else movies.pack_anime(p.read_bytes(), show, title)
         if frame is None:
             p.unlink(missing_ok=True)
         return frame

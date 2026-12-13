@@ -3005,7 +3005,15 @@ def _unit_base(push_url: str) -> str:
     return _device_config_url(push_url)[: -len("/api/config")]
 
 
-def _movies_pick_rt(cache, rot, sources):
+def _movies_hd_targets():
+    """URL substrings whose units get 320x240 movie frames (CYD full-bleed page). Comma-separated
+    env, matched against the CONFIGURED target URL (stable across mDNS resolution); default "cyd";
+    empty string disables HD everywhere."""
+    return [x.strip().lower() for x in os.environ.get("CLAWDMETER_MOVIES_HD_TARGETS", "cyd").split(",")
+            if x.strip()]
+
+
+def _movies_pick_rt(cache, rot, sources, hd: bool = False):
     """(slug, frame) of the next RT movie for this unit, or (None, None)."""
     entries = cache.entries(sources) if sources else []
     if not entries:
@@ -3015,13 +3023,13 @@ def _movies_pick_rt(cache, rot, sources):
     # retried at its next turn).
     rot.next_slug([t.slug for t, _ in entries])
     for s in rot.upcoming():
-        frame = cache.frame_for(*years[s])
+        frame = cache.frame_for(*years[s], hd=hd)
         if frame is not None:
             return s, frame
     return None, None
 
 
-def _movies_pick_mal(anime, rot, ucfg):
+def _movies_pick_mal(anime, rot, ucfg, hd: bool = False):
     """(slug, frame) of the next anime show for this unit, or (None, None). Old firmware has no anime keys:
     nothing ticked, so no anime."""
     kinds = {k for k, key in (("movie", "animeMovies"), ("series", "animeSeries")) if ucfg.get(key)}
@@ -3035,7 +3043,7 @@ def _movies_pick_mal(anime, rot, ucfg):
     by = {f"mal:{s.mal_id}": s for s in shows}
     rot.next_slug(list(by))
     for s in rot.upcoming():
-        frame = anime.frame_for(by[s], bool(ucfg.get("animeEnglish")))
+        frame = anime.frame_for(by[s], bool(ucfg.get("animeEnglish")), hd=hd)
         if frame is not None:
             return s, frame
     return None, None
@@ -3066,6 +3074,7 @@ def movies_tick(cache, targets, state: dict, now: float, http, anime=None) -> di
         sources = {s for s, k in (("theaters", "moviesTheaters"), ("home", "moviesHome"))
                    if ucfg.get(k, True)}
         unit = state.get(url) or {}
+        hd = any(x in url.lower() for x in _movies_hd_targets())
         rots = {"rt": movies.Rotation.from_dict(unit.get("rotation")),
                 "mal": movies.Rotation.from_dict(unit.get("mal_rotation"))}
         last = unit.get("last") if unit.get("last") in rots else "rt"
@@ -3074,8 +3083,8 @@ def movies_tick(cache, targets, state: dict, now: float, http, anime=None) -> di
         kind = slug = frame = None
         fresh = unit.get("last") is None and rots["rt"].shown_at is None   # never shown anything: RT first
         for k in (("rt", "mal") if fresh or last == "mal" else ("mal", "rt")):
-            slug, frame = (_movies_pick_rt(cache, rots["rt"], sources) if k == "rt"
-                           else _movies_pick_mal(anime, rots["mal"], ucfg))
+            slug, frame = (_movies_pick_rt(cache, rots["rt"], sources, hd) if k == "rt"
+                           else _movies_pick_mal(anime, rots["mal"], ucfg, hd))
             if frame is not None:
                 kind = k
                 break
