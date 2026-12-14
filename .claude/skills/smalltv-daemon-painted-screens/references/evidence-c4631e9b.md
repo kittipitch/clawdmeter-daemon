@@ -1,0 +1,3 @@
+{"type":"queue-operation","operation":"enqueue","timestamp":"2026-10-30T19:46:51.981Z","sessionId":"e4d59727-9011-443a-9f13-aa2de09273be","content":"dont keep it on device daemon push only to save space"}
+{"parentUuid":"f00f13e9-58d5-4017-8885-10c23fbe5bce","type":"user","message":{"role":"user","content":"[Image #22] this one biggest poster possible"}
+Layout A, poster as big as it can be. At the TV's 240 px height a 2:3 poster is 160×240, which is the full height, so the scores take the remaining 80 px column.

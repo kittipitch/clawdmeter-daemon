@@ -1,0 +1,1 @@
+User: "NO we sample the to 20 % of the image to find color agerage and then reverse the color DONT DEFAULT TO PURPLE w/o testing". Then the measurement output: "reverse worst 100% median 30% posters with over 25% bad pixels: 19/36 ... plain yellow + top dimmed to 35% worst 0% median 0% posters with over 25% bad pixels: 0/36".

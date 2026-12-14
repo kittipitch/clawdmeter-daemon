@@ -1,0 +1,1 @@
+- **Color logic:** the daemon measures the brightness of the poster's top band (where the title sits) and ships the number inside the frame's spare last byte — no size change, old frames read as "dark". The device then picks: bright poster → **black title with yellow outline**; dark poster → yellow on black as before. Threshold 160/255.

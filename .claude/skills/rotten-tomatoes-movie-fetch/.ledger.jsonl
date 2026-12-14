@@ -1,0 +1,1 @@
+{"action": "create", "reason": "Pulling Rotten Tomatoes data for the SmallTV movie page: release year, scores, poster. Captures the release-year source and the verified poster-resize trick so the daemon does not repeat the lookup or use the wrong date.", "evidence": "references/evidence-39a2e729.md"}

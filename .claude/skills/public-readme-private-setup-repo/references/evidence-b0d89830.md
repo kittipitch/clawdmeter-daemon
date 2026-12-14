@@ -1,0 +1,1 @@
+The tui is still private repo i dont want to publicize it yet. | Tool result: 16:The clawdmeter-tui panel does, so daemon + panel run with no SmallTV at all. 523:location and calendar ids (clawdmeter-tui does) can stand in for the unit: put it first.

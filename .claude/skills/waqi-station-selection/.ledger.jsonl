@@ -1,0 +1,1 @@
+{"action": "create", "reason": "Recurring daemon data-source logic with several non-obvious traps (station order, cos(lat), tz pinning, README drift). A future WAQI or AQI change should load this instead of re-deriving it.", "evidence": "references/evidence-17075a58.md"}

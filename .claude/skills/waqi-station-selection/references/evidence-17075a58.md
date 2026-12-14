@@ -1,0 +1,1 @@
+**How the daemon picks the station** ... `_waqi_nearest` ... `Gaps I found and fixed` ... `Longitude gap scaled by cos(lat)` ... `Stamp is now s + tz`. README.md:807 "WAQI, nearest station to the configured lat/lon (if its last update is older than 2 h, ... via map/bounds)" still described the old order.
