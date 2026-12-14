@@ -28,9 +28,9 @@ contrib/*/.claude/
 *.old
 
 # Agent working state (Claude Code / autoharness): local only, never in this public repo
-.claude/autoharness/
-.claude/settings.local.json
-.claude/.DS_Store
+**/.claude/autoharness/
+**/.claude/settings.local.json
+**/.claude/.DS_Store
 .claude/skills/clawdmeter-pi5-push-targets/
 .claude/skills/smalltv-ota-flash-verify/references/evidence-60e820cc.md
 .claude/skills/smalltv-ota-flash-verify/references/evidence-e93f1717.md
