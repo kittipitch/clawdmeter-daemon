@@ -7,6 +7,7 @@ category: data-sources
 # WAQI station selection in the clawdmeter daemon
 
 Rule: outdoor AQI is the nearest FRESH station by real distance over ALL networks. Fallback is the official feed/geo. Never reverse that order.
+Shipped in `v1.0.0-kitt47` (2026-12-13) and deployed to pi5, silverorange and ubuntu_office; tests under `TZ="" UTC Asia/Tokyo America/Los_Angeles` all pass.
 
 ## Order (`poll_waqi_geo`, `clawdmeter_daemon.py`)
 1. `_waqi_nearest`: `api.waqi.info/v2/map/bounds`, `networks=all`, box ±`radius_deg` (0.15° ≈ 16 km). Skip non-numeric AQI and stamps older than 120 min. Rank by `d2 = dlat² + (dlon·cos(lat))²`.
